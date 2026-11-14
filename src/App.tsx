@@ -83,7 +83,10 @@ export default function App() {
   const roleCards = s.phase === 'night' || s.phase === 'day' ? Object.fromEntries(s.seats.map((x) => [x.n, dealCard(s, x)])) : undefined;
   // 手机上的剧本角色表（AI 局写出一定不会出现的角色）
   const missing = s.ai ? aiMissing(s) : [];
-  const script = hasSeats ? { roles: scriptOf(s).roles, ...(missing.length ? { missing } : {}) } : undefined;
+  const travellers = s.seats.filter((x) => x.traveller && !x.left).map((x) => x.role);
+  const script = hasSeats
+    ? { name: scriptOf(s).name, roles: scriptOf(s).roles, ...(missing.length ? { missing } : {}), ...(s.fabled?.length ? { fabled: s.fabled } : {}), ...(travellers.length ? { travellers } : {}) }
+    : undefined;
   // 手机上的圆桌：谁还活着只在白天、发身份、结束时公开（夜里死的人天亮才公布）
   const ring = s.phase === 'deal' || s.phase === 'day' || s.phase === 'end' ? { order: circleOrder(s), alive: s.seats.filter((x) => x.alive).map((x) => x.n) } : undefined;
 

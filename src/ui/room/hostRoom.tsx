@@ -168,9 +168,10 @@ export function RoomProvider({ seatNs, title, phase, roleCards, script, table, c
   }, [code, meta, time]);
 
   // 剧本角色表、圆桌：手机上看（数据库读回来的字段顺序会变、空数组会没有，所以用拼起来的字符串比）
-  const scriptKey = script && `${script.roles.join()}|${(script.missing ?? []).join()}`;
+  const keyOf = (x: RoomMeta['script']) => x && [x.name, x.roles, x.missing, x.fabled, x.travellers].map((v) => (Array.isArray(v) ? v.join() : (v ?? ''))).join('|');
+  const scriptKey = keyOf(script);
   useEffect(() => {
-    if (!code || !meta || !script || (meta.script && `${(meta.script.roles ?? []).join()}|${(meta.script.missing ?? []).join()}`) === scriptKey) return;
+    if (!code || !meta || !script || keyOf(meta.script) === scriptKey) return;
     loadApi().then((api) => api.setMetaKey(code, 'script', script).catch((e) => setErr(api.roomError(e))));
   }, [code, meta, scriptKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const tableKey = table && `${table.order.join()}|${table.alive.join()}`;

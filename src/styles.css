@@ -498,6 +498,7 @@ details.more[open] summary svg { transform: rotate(180deg); }
 .ring-seat.dead { border-style: dashed; background: #0e0b0d; color: #8c8178; }
 .ring-seat.dead small { color: #8c8178; }
 .ring-seat.me { border-color: #c9a45e; }
+.ring-seat.vote::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: #c9a45e; }
 .seat-ring.tight .ring-seat { border-radius: 10px; }
 .seat-ring.tight .ring-seat b { font-size: 12px; }
 .seat-ring.tight .ring-seat small { font-size: 10px; }

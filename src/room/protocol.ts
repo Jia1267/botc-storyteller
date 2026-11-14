@@ -11,7 +11,7 @@
 //   rooms/{code}/meta/end        结束后的复盘（所有人可读）：胜负、每个人的身份、时间线、MVP 票数
 //   rooms/{code}/meta/ai         AI 说书人局：白天进行到哪（倒计时、谁提名、投票、谁举手），所有人可读
 //   rooms/{code}/acks/{n}/nom|spoke|hand|nomore|slay  AI 局里玩家在手机上的操作（只有开房设备读）
-import type { RoleId } from '../engine/roles';
+import type { FabledId, RoleId } from '../engine/roles';
 import type { CardContent } from '../ui/common';
 
 export interface RoomMeta {
@@ -22,8 +22,8 @@ export interface RoomMeta {
   phase: 'lobby' | 'game' | 'end';
   /** 游戏中现在是白天还是夜晚（手机上显示；进白天时收起没点的"今晚你没有行动"） */
   time?: 'night' | 'day';
-  /** 这局剧本有哪些角色（手机上看角色表）；missing = AI 局一定不会出现的 */
-  script?: { roles: RoleId[]; missing?: RoleId[] };
+  /** 这局剧本有哪些角色（手机上看角色表）；missing = AI 局一定不会出现的；fabled = 这局的传奇角色；travellers = 在场旅行者的角色 */
+  script?: { name?: string; roles: RoleId[]; missing?: RoleId[]; fabled?: FabledId[]; travellers?: RoleId[] };
   /** 手机上的圆桌：顺时针的座位顺序（旅行者插在他坐的位置）和公开的存活座位；夜里不更新，夜里死的人天亮才变 */
   table?: { order: number[]; alive: number[] };
   createdAt: number;
