@@ -46,7 +46,7 @@ export function AiDay({ code, seat, ai, seats }: { code: string; seat: number; a
   // 自己今天做过什么只记在本机（数据库里的操作只有平板读得到）
   // 存在本机：刷新、锁屏回来，"今天不再提名"、举手这些还在
   const key = `botc-ai-mine-${code}-${seat}`;
-  const [mine, setMine] = useState<{ day: number; nom?: number; noMore?: boolean; shot?: boolean; guessed?: boolean; hand?: Record<number, boolean> }>(() => {
+  const [mine, setMine] = useState<{ day: number; nom?: number; noMore?: boolean; shot?: boolean; guessed?: boolean; hand?: Record<number, boolean>; sure?: Record<number, boolean> }>(() => {
     try {
       return JSON.parse(localStorage.getItem(key) ?? '') ?? { day: ai.day };
     } catch {
@@ -180,25 +180,27 @@ export function AiDay({ code, seat, ai, seats }: { code: string; seat: number; a
                 <b>轮到你了：{mmss(left)} 内决定</b>
                 {banshee ? <p className="dim">你是报丧女妖：举手算两票。</p> : !alive && <p className="dim">你已经死了：举手会用掉你整局唯一的一票。</p>}
                 <div className="row" style={{ gap: 8 }}>
-                  <button
-                    className={`btn grow ${me.hand?.[nom.i] ? 'btn-primary' : 'btn-outline'}`}
-                    onClick={() => {
-                      set({ hand: { ...me.hand, [nom.i]: true } });
-                      act('hand', { day: ai.day, i: nom.i, up: true });
-                    }}
-                  >
-                    ✋ 举手
-                  </button>
-                  <button
-                    className={`btn grow ${me.hand?.[nom.i] === false ? 'btn-primary' : 'btn-outline'}`}
-                    onClick={() => {
-                      set({ hand: { ...me.hand, [nom.i]: false } });
-                      act('hand', { day: ai.day, i: nom.i, up: false });
-                    }}
-                  >
-                    不举
-                  </button>
+                  {([true, false] as const).map((up) => {
+                    const on = me.hand?.[nom.i] === up;
+                    return (
+                      <button
+                        key={String(up)}
+                        className={`btn grow ${on ? 'btn-primary' : 'btn-outline'}`}
+                        onClick={() => {
+                          // 第二次点同一个 = 确认：平板不等倒计时，直接轮到下一个人
+                          set({ hand: { ...me.hand, [nom.i]: up }, ...(on ? { sure: { ...me.sure, [nom.i]: true } } : {}) });
+                          act('hand', { day: ai.day, i: nom.i, up, ...(on ? { sure: true } : {}) });
+                        }}
+                      >
+                        {up ? '✋ 举手' : '不举'}
+                        {on && !me.sure?.[nom.i] && '（再点一次确认）'}
+                      </button>
+                    );
+                  })}
                 </div>
+                <p className="dim" style={{ margin: 0 }}>
+                  {me.sure?.[nom.i] ? '已确认，马上轮到下一个人。' : '点一下选好，再点一次确认，就不用等时间；不确认的话时间到了按你选的算。'}
+                </p>
               </div>
             )
           ) : (

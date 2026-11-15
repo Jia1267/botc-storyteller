@@ -113,7 +113,7 @@ function phones(s: GameState, room: FakeRoom, rng: Rng, log: string[]) {
 }
 
 /** 跑一局 AI 暗流涌动，直到结束 */
-async function playGame(count: number, seed: number, script: (typeof AI_SCRIPTS)[number] = 'tb') {
+async function playGame(count: number, seed: number, script: (typeof AI_SCRIPTS)[number] = 'tb', stop?: (ai: AiPublic | undefined) => boolean) {
   const rng = seeded(seed);
   const s = newGame();
   setScript(s, script);
@@ -128,7 +128,7 @@ async function playGame(count: number, seed: number, script: (typeof AI_SCRIPTS)
   let now = 1_000_000;
   const mark: Record<string, number> = {};
   let ticks = 0;
-  for (; ticks < 4000 && s.phase !== 'end'; ticks++) {
+  for (; ticks < 4000 && s.phase !== 'end' && !stop?.(room.meta.ai); ticks++) {
     if (s.phase === 'night') {
       for (const [n, id] of stalePicks(s, room)) room.unsend(n, id);
       for (const n of idleDue(s, room)) if (!room.msgs[n]?.[idleMsgId(s.night, n)]) await room.send(n, idleMsgId(s.night, n), IDLE_BODY(s));
@@ -147,7 +147,7 @@ async function playGame(count: number, seed: number, script: (typeof AI_SCRIPTS)
     phones(s, room, rng, log);
     now += 10_000;
   }
-  return { s, room, log, said, ticks };
+  return { s, room, log, said, ticks, mark };
 }
 
 describe('AI 说书人：一局从第 1 夜到结束（假的房间和手机）', () => {
@@ -272,6 +272,31 @@ describe('AI 说书人：一局从第 1 夜到结束（假的房间和手机）'
     };
     expect(nightUnread(s, room)).toEqual([1, 2]);
     expect(infoUnread(s, room)).toEqual([1]);
+  });
+
+  it('投票时再点一次确认：不等倒计时就轮到下一个人；只选了没确认的要等到时间', async () => {
+    const { s, room, mark } = await playGame(7, 2, 'tb', (ai) => ai?.stage === 'vote');
+    const ai = room.meta.ai!;
+    expect(ai.stage).toBe('vote');
+    const voter = ai.vote!.order[ai.vote!.at];
+    const step = () => aiStep({ s, room, now: ai.until! - 1000, unread: [], commit: (fn) => fn(s), say: () => {}, skip: { current: false }, mark });
+    const hand = (sure?: boolean) => ((room.acks[voter] ??= {}).hand = { day: ai.day, i: ai.nom!.i, up: true, ...(sure ? { sure } : {}) } as never);
+    hand();
+    await step();
+    expect(room.meta.ai).toEqual(ai);
+    hand(true);
+    await step();
+    const next = room.meta.ai!;
+    expect(next.stage === 'vote' ? next.vote!.at : -1).not.toBe(ai.vote!.at);
+    expect(next.vote!.hands?.[voter]).toBe(true);
+  });
+
+  it('公开记录：每次提名记下票数和谁举了手，处决也记下来', async () => {
+    const { room } = await playGame(7, 2);
+    const log = room.meta.ai!.log ?? [];
+    expect(log.some((x) => /提名 .+：\d+ 票（.+举手）/.test(x.text))).toBe(true);
+    expect(log.some((x) => x.text.includes('处决'))).toBe(true);
+    expect(log.every((x) => x.day >= 1 && !!x.text)).toBe(true);
   });
 
   it('公开进度里没有任何人的身份', async () => {

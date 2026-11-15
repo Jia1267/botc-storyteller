@@ -3,7 +3,7 @@ import { ackMsg, answerPick, claimSeat, gotMsg, keepOnline, leaveSeat, roomError
 import { metaSeats, seatLabel, sortMsgs, type EndInfo, type PickAnswer, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
 import { MIN_PAGE_MS, ShowCard, type CardContent } from '../common';
 import { AiDay } from './PlayerAi';
-import { ScriptRoles, SeatRing } from './PlayerInfo';
+import { PublicLog, ScriptRoles, SeatRing } from './PlayerInfo';
 
 const NAME_KEY = 'botc-room-name';
 /** 看过的消息记在本机：刷新页面不会把看过的再弹一遍（重发的消息发出时间不同，会再弹） */
@@ -177,6 +177,7 @@ function Seated({ code, seat, name, meta, seats }: { code: string; seat: number;
   const [seen, setSeen] = useState<string[]>(() => loadSeen(code, seat));
   const [showRole, setShowRole] = useState(false);
   const [showScript, setShowScript] = useState(false);
+  const [showLog, setShowLog] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const got = useRef(new Set<string>());
 
@@ -262,6 +263,11 @@ function Seated({ code, seat, name, meta, seats }: { code: string; seat: number;
                 : '有消息会自动弹出来。看完点"看完了"。'}
       </p>
       {meta.phase === 'game' && <SeatRing order={order} alive={alive} ghost={meta.ai?.ghost} me={seat} seats={seats} />}
+      {meta.ai && meta.phase === 'game' && (
+        <button className="btn btn-ghost btn-sm" onClick={() => setShowLog(true)}>
+          公开记录（谁提名了谁、谁举了手、谁开了枪）
+        </button>
+      )}
       {(role || meta.script) && (
         <div className="row" style={{ gap: 8 }}>
           {role && (
@@ -282,6 +288,7 @@ function Seated({ code, seat, name, meta, seats }: { code: string; seat: number;
           坐错了，换座位
         </button>
       )}
+      {showLog && meta.ai && <PublicLog log={meta.ai.log ?? []} onClose={() => setShowLog(false)} />}
       {showScript && meta.script && <ScriptRoles script={meta.script} title={meta.title} onClose={() => setShowScript(false)} />}
     </div>
   );

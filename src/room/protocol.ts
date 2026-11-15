@@ -63,6 +63,8 @@ export interface AiPublic {
   shots?: number[];
   /** 今天宣称戏法师公开猜过的人 */
   guesses?: number[];
+  /** 整局公开发生过的事（死讯、提名和谁举了手、开枪、处决）：手机上点"公开记录"看 */
+  log?: { day: number; text: string }[];
   /** 今天每次提名的结果 */
   results?: { by: number; target: number; votes: number; text: string }[];
   /** 剧本上有的、谁都可以公开宣称的角色：手机上才给对应的按钮 */
@@ -97,7 +99,8 @@ export const handVotes = (ai: AiPublic) => Object.entries(ai.vote?.hands ?? {}).
 export interface AiActs {
   nom?: { day: number; target: number; at: number };
   spoke?: { day: number; i: number };
-  hand?: { day: number; i: number; up: boolean };
+  /** sure = 再点一次确认了：平板不用等倒计时，直接轮到下一个人 */
+  hand?: { day: number; i: number; up: boolean; sure?: boolean };
   nomore?: number;
   slay?: { day: number; target: number };
   /** 宣称戏法师：公开猜谁是爪牙、谁是恶魔（数据库会去掉空数组） */

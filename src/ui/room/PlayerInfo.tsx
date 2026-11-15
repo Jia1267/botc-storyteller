@@ -1,7 +1,7 @@
 // 玩家手机上随时能看的公开信息：剧本角色表、谁还活着的圆桌。
 import { ROLES, TEAM_NAME, roleName, type RoleId, type Team } from '../../engine/roles';
 import { fabledSection } from '../../engine/rulesSpeech';
-import { seatLabel, type RoomMeta, type SeatInfo } from '../../room/protocol';
+import { seatLabel, type AiPublic, type RoomMeta, type SeatInfo } from '../../room/protocol';
 import { Sheet } from '../common';
 
 const TEAMS: Team[] = ['townsfolk', 'outsider', 'minion', 'demon'];
@@ -47,6 +47,28 @@ export function ScriptRoles({ script, title, onClose }: { script: NonNullable<Ro
               {l}
             </p>
           ))}
+        </div>
+      ))}
+    </Sheet>
+  );
+}
+
+/** AI 局的公开记录：按天列出死讯、每次提名的票数和谁举了手、开枪、处决 */
+export function PublicLog({ log, onClose }: { log: NonNullable<AiPublic['log']>; onClose: () => void }) {
+  const days = [...new Set(log.map((x) => x.day))];
+  return (
+    <Sheet title="公开记录" onClose={onClose}>
+      {!log.length && <p className="dim">还没有公开发生过的事。</p>}
+      {days.map((d) => (
+        <div key={d} className="stack" style={{ gap: 6, marginBottom: 14 }}>
+          <h3 style={{ color: 'var(--gold)' }}>第 {d} 天</h3>
+          {log
+            .filter((x) => x.day === d)
+            .map((x, i) => (
+              <p key={i} style={{ margin: 0 }}>
+                {x.text}
+              </p>
+            ))}
         </div>
       ))}
     </Sheet>
