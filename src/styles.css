@@ -566,4 +566,12 @@ details.more[open] summary svg { transform: rotate(180deg); }
 /* AI 说书人：玩家手机上的白天 */
 .ai-phone { border-color: var(--gold); }
 .ai-clock-sm { font-family: var(--serif); font-size: 22px; color: var(--gold); }
+/* 重要的事（有人死了、被处决、现在待处决的人）和普通信息分开：左边一条色带 */
+.ai-stage { font-size: 18px; color: var(--gold-2); }
+.pub-item { margin: 0; padding: 6px 0 6px 12px; border-left: 3px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.pub-item p { margin: 0; }
+.pub-item small { color: var(--text-3); font-size: 13px; }
+.pub-item.key { border-left-color: var(--evil); background: var(--evil-bg); border-radius: 0 8px 8px 0; font-weight: 700; }
+.pub-item.key small { font-weight: 400; }
+.nom-key { color: var(--gold-2); font-weight: 700; }
 .ai-say-sm { color: var(--text-2, #bfb1a1); font-style: italic; line-height: 1.6; }

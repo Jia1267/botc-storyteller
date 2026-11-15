@@ -11,7 +11,7 @@ import { pacifistChoices } from '../../engine/info';
 import { seeded } from '../../engine/rng';
 import { dawnLines, executionLines } from '../../engine/scripts';
 import type { GameState } from '../../engine/types';
-import { answerOf, nightMsgId, voteGoal, type AiActs, type AiPublic, type MsgBody } from '../../room/protocol';
+import { answerOf, nightMsgId, voteGoal, type AiActs, type AiPublic, type MsgBody, type PubLog } from '../../room/protocol';
 import { spyRows } from '../Grimoire';
 import type { HostRoom } from '../room/hostRoom';
 
@@ -100,7 +100,12 @@ export async function aiStep(c: AiCtx): Promise<void> {
     await put({ ...next, say: text });
   };
   // 公开记录里加一条（手机上随时能翻）
-  const note = (text: string) => ({ log: [...(ai?.log ?? []), { day: s.night, text }] });
+  // 刷新平板后同一句话会再念一遍：记录里不重复记
+  const note = (text: string, more: Partial<PubLog[number]> = {}) => {
+    const log = ai?.log ?? [];
+    const last = log[log.length - 1];
+    return last?.day === s.night && last.text === text ? {} : { log: [...log, { day: s.night, text, ...more }] };
+  };
   const acts = (n: number) => (room.acks[n] ?? {}) as AiActs;
   const takeSkip = () => {
     const v = skip.current;
@@ -206,7 +211,7 @@ export async function aiStep(c: AiCtx): Promise<void> {
     const pick = answerOf(room.acks, moon.n, id)?.seats?.[0] ?? (takeSkip() ? s.seats.find((x) => x.alive && x.n !== moon.n)?.n : undefined);
     if (pick === undefined) return;
     commit((st) => moonchildChoose(st, pick));
-    await speak(`${seatName(moon.n)}（月之子）选择了 ${seatName(pick)}。`);
+    await speak(`${seatName(moon.n)}（月之子）选择了 ${seatName(pick)}。`, note(`${seatName(moon.n)}（月之子）选择了 ${seatName(pick)}。`));
     return;
   }
   // 呆瓜得知自己死了：公开选一名活着的玩家，选到邪恶的善良落败
@@ -236,7 +241,7 @@ export async function aiStep(c: AiCtx): Promise<void> {
     const dawn = dawnLines(s.ns?.deaths ?? [], s.style, { phones: true, fear: !!mark.current[`fear-${s.night}`], hadikhia: s.ns?.hadikhia, banshee, revived: s.ns?.revived });
     await speak(`${dawn.join('')}现在是第 ${s.night} 天。私聊时间 ${Math.round(settings.priv / 60)} 分钟，可以离开座位找人单独聊。`, {
       stage: 'private', day: s.night, dawn: dawn.slice(1).join(''), until: now + settings.priv * 1000, nominators: [], nominees: [], noMore: [], shots: [], guesses: [], results: [], nom: undefined, vote: undefined,
-      ...(dawn.length > 1 ? note(dawn.slice(1).join('')) : {}),
+      ...(dawn.length > 1 ? note(dawn.slice(1).join(''), { key: (s.ns?.deaths ?? []).length > 0 }) : {}),
     });
     return;
   }
@@ -257,7 +262,7 @@ export async function aiStep(c: AiCtx): Promise<void> {
       const r = aiSlayer(s, shooter, target);
       commit((st) => slayerShoot(st, shooter, target, r.twist));
       const text = `${seatName(shooter)} 宣称自己是猎手，向 ${seatName(target)} 开枪。${r.hits ? `${seatName(target)} 死了。` : '什么都没有发生。'}`;
-      await speak(text, { shots: [...(ai.shots ?? []), shooter], ...note(text) });
+      await speak(text, { shots: [...(ai.shots ?? []), shooter], ...note(text, { key: r.hits }) });
       return;
     }
     // 宣称戏法师公开猜：真戏法师全猜中（并且没中毒）善良直接获胜，否则什么都不会发生
@@ -326,7 +331,7 @@ export async function aiStep(c: AiCtx): Promise<void> {
       const curse = s.witchCurse;
       if (curse && curse.seat === by && curse.night === s.night && witchActive(s) && seatOf(s, by).alive) {
         commit((st) => witchStrikes(st));
-        await speak(`${seatName(by)} 提名了 ${seatName(target)}。${seatName(by)} 死了。请 ${seatName(by)} 说明理由，说完在手机上点"发言结束"。`, { ...base, stage: 'speech1', ...note(`${seatName(by)} 提名了 ${seatName(target)}。${seatName(by)} 死了。`) });
+        await speak(`${seatName(by)} 提名了 ${seatName(target)}。${seatName(by)} 死了。请 ${seatName(by)} 说明理由，说完在手机上点"发言结束"。`, { ...base, stage: 'speech1', ...note(`${seatName(by)} 提名了 ${seatName(target)}。${seatName(by)} 死了。`, { key: true }) });
         return;
       }
       const v = aiVirgin(s, target, by);
@@ -338,7 +343,7 @@ export async function aiStep(c: AiCtx): Promise<void> {
         commit((st) => nominateVirgin(st, target, by, v.twist));
         if (fired) {
           const text = `${seatName(by)} 提名了 ${seatName(target)}。${seatName(by)} 被立刻处决了。`;
-          await speak(text, { ...base, stage: 'result', until: now + 8000, ...note(text) });
+          await speak(text, { ...base, stage: 'result', until: now + 8000, ...note(text, { key: true }) });
           return;
         }
       }
@@ -357,7 +362,7 @@ export async function aiStep(c: AiCtx): Promise<void> {
       }
       const order = voteOrder(s, nom.target).filter((n) => seatOf(s, n).alive || !(ai.spent ?? []).includes(n));
       const need = voteNeed(s);
-      await speak(`开始投票，${voteGoal(need, ai.results)}。从 ${seatName(order[0])} 开始，按顺时针一人 ${settings.vote} 秒，轮到你时在手机上举手。`, {
+      await speak(`开始投票，${voteGoal(need, ai.results)}。从 ${seatName(order[0])} 开始，按顺时针一人 ${settings.vote} 秒，轮到你时在手机上举手；选好再点一次确认，就不用等时间。`, {
         stage: 'vote', vote: { order, at: 0, hands: {}, need }, until: now + settings.vote * 1000 + 4000,
       });
       return;
@@ -395,7 +400,7 @@ export async function aiStep(c: AiCtx): Promise<void> {
       await speak(`${t.votes} 票，${text}。`, {
         stage: 'nominate', vote: { ...vote, hands }, until: undefined, spent: [...(ai.spent ?? []), ...t.spent],
         results: [...(ai.results ?? []), { by: nom.by, target: nom.target, votes: t.votes, text }],
-        ...note(`${seatName(nom.by)} 提名 ${seatName(nom.target)}：${t.votes} 票（${vote.order.filter((n) => handsN[n]).map(seatName).join('、') || '没人'}举手），${text}。`),
+        ...note(`${seatName(nom.by)} 提名 ${seatName(nom.target)}：${t.votes} 票，${text}。`, { up: vote.order.filter((n) => handsN[n]), down: vote.order.filter((n) => !handsN[n]) }),
       });
       return;
     }
@@ -405,7 +410,7 @@ export async function aiStep(c: AiCtx): Promise<void> {
         mark.current[k] = now;
         const n = s.executed ?? null;
         const survived = n !== null && seatOf(s, n).alive;
-        await speak(`今天的提名结束。${executionLines(n, s.style, survived).join('')}`, { stage: 'result', until: now + 8000, ...note(executionLines(n, s.style, survived).join('')) });
+        await speak(`今天的提名结束。${executionLines(n, s.style, survived).join('')}`, { stage: 'result', until: now + 8000, ...note(executionLines(n, s.style, survived).join(''), { key: n !== null }) });
         return;
       }
       if (now < (ai.until ?? 0)) return;

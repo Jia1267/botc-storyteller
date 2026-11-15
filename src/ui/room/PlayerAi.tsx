@@ -1,7 +1,7 @@
 // AI 说书人局：玩家手机上的白天——看倒计时和平板念的话，提名、发言结束、轮到自己时举手、不再提名、宣称猎手开枪、宣称戏法师猜。
 import { useEffect, useRef, useState } from 'react';
 import { aiAct, roomError, watchOffset } from '../../room/api';
-import { goalVotes, handVotes, seatLabel, voteGoal, type AiActs, type AiPublic, type SeatInfo } from '../../room/protocol';
+import { dawnKey, goalVotes, handVotes, seatLabel, voteGoal, type AiActs, type AiPublic, type SeatInfo } from '../../room/protocol';
 import { Icon } from '../icons';
 
 const STAGE: Record<AiPublic['stage'], string> = {
@@ -118,7 +118,7 @@ export function AiDay({ code, seat, ai, seats }: { code: string; seat: number; a
   return (
     <div className="card stack ai-phone" style={{ gap: 10 }}>
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
-        <b>
+        <b className="ai-stage">
           第 {ai.day} {ai.stage === 'night' ? '夜' : '天'} ·{' '}
           {/* 之前就死了的人：夜里通常收不到任何东西，别让他以为手机坏了 */}
           {ai.stage === 'night' && !alive ? '夜晚：你已经死了，今晚多半没有你的事（有事会自动弹出来）' : STAGE[ai.stage]}
@@ -126,7 +126,7 @@ export function AiDay({ code, seat, ai, seats }: { code: string; seat: number; a
         {ai.until && (ai.stage === 'private' || ai.stage === 'public' || ai.stage === 'vote') && <b className="ai-clock-sm">{mmss(left)}</b>}
       </div>
       {ai.say && <p className="ai-say-sm">{ai.say}</p>}
-      {ai.stage !== 'night' && ai.dawn && !ai.say?.includes(ai.dawn) && <p className="dim">今天天亮时：{ai.dawn}</p>}
+      {ai.stage !== 'night' && ai.dawn && !ai.say?.includes(ai.dawn) && <p className={`pub-item${dawnKey(ai) ? ' key' : ''}`}>今天天亮时：{ai.dawn}</p>}
 
       {/* 我的提名在排队 / 作废了：任何时候都看得到，排队时能撤回 */}
       {myNomQueued && ai.stage !== 'nominate' && ai.stage !== 'result' && (
@@ -367,7 +367,7 @@ export function AiDay({ code, seat, ai, seats }: { code: string; seat: number; a
         <div className="stack" style={{ gap: 2 }}>
           <b>今天的提名</b>
           {ai.results.map((r, i) => (
-            <p key={i} className="dim">
+            <p key={i} className={r.text.includes('待处决') ? 'nom-key' : 'dim'}>
               {seatLabel(r.by)} → {seatLabel(r.target)}：{r.votes} 票，{r.text}
             </p>
           ))}

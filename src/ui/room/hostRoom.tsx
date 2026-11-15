@@ -1,7 +1,7 @@
 // 说书人这边的房间：开房、看谁入座、把身份发到每个人手机上。
 // Firebase 只在开过房间时才加载（import('../../room/api')），不开房的人主页面不变大。
 import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { metaSeats, msgStatus, roomLink, seatLabel, tallyMvp, type Acks, type AiPublic, type EndInfo, type MsgBody, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
+import { metaSeats, msgStatus, roomLink, seatLabel, seatTag, tallyMvp, type Acks, type AiPublic, type EndInfo, type MsgBody, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
 import type { CardContent } from '../common';
 import { BottomBar, ConfirmButton, Sheet } from '../common';
 
@@ -74,10 +74,12 @@ export const useRoom = () => useContext(RoomCtx)!;
 type GamePhase = 'setup' | 'deal' | 'night' | 'day' | 'end';
 const roomPhase = (p: GamePhase): RoomMeta['phase'] => (p === 'setup' ? 'lobby' : p === 'end' ? 'end' : 'game');
 
-export function RoomProvider({ seatNs, title, phase, roleCards, script, table, children }: {
+export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, table, children }: {
   seatNs: number[];
   title: string;
   phase: GamePhase;
+  /** 这局是不是 AI 在带 */
+  ai?: boolean;
   /** 游戏中每个座位现在的角色卡：有人被"空出"后坐回来，自动把角色还给他 */
   roleCards?: Record<number, CardContent>;
   /** 剧本角色表（公开） */
@@ -166,6 +168,16 @@ export function RoomProvider({ seatNs, title, phase, roleCards, script, table, c
     if (!code || !meta || !time || meta.time === time) return;
     loadApi().then((api) => api.setMetaKey(code, 'time', time).catch((e) => setErr(api.roomError(e))));
   }, [code, meta, time]);
+
+  // AI 带到一半换成真人说书人：收掉 AI 的公开进度，公开记录留给手机；死人的票真人局不记，在记录里写清楚谁用掉了
+  const aiLeft = !ai && !!meta?.ai;
+  useEffect(() => {
+    if (!code || !aiLeft || !meta?.ai) return;
+    const old = meta.ai;
+    const spent = old.spent ?? [];
+    const log = [...(old.log ?? []), { day: old.day, key: true, text: `第 ${old.day} ${old.stage === 'night' ? '夜' : '天'}，从这里开始换成真人说书人带。${spent.length ? `死后那一票已经用掉的：${spent.map(seatTag).join('、')}。` : '还没有死人用掉过票。'}` }];
+    loadApi().then((api) => api.endAi(code, log).catch((e) => setErr(api.roomError(e))));
+  }, [code, aiLeft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 剧本角色表、圆桌：手机上看（数据库读回来的字段顺序会变、空数组会没有，所以用拼起来的字符串比）
   const keyOf = (x: RoomMeta['script']) => x && [x.name, x.roles, x.missing, x.fabled, x.travellers].map((v) => (Array.isArray(v) ? v.join() : (v ?? ''))).join('|');

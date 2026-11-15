@@ -31,7 +31,12 @@ export interface RoomMeta {
   end?: EndInfo;
   /** AI 说书人局：公开的进度 */
   ai?: AiPublic;
+  /** AI 带到一半换成真人说书人的局：AI 那一段的公开记录留在这里，手机上接着能看 */
+  log?: PubLog;
 }
+
+/** 公开记录的一条：key = 有人死了、被处决（显示得更明显）；up / down = 这次投票谁举了手、谁没举 */
+export type PubLog = { day: number; text: string; key?: boolean; up?: number[]; down?: number[] }[];
 
 /** AI 说书人局：所有人都能看到的进度（开房的平板写，手机读） */
 export interface AiPublic {
@@ -64,7 +69,7 @@ export interface AiPublic {
   /** 今天宣称戏法师公开猜过的人 */
   guesses?: number[];
   /** 整局公开发生过的事（死讯、提名和谁举了手、开枪、处决）：手机上点"公开记录"看 */
-  log?: { day: number; text: string }[];
+  log?: PubLog;
   /** 今天每次提名的结果 */
   results?: { by: number; target: number; votes: number; text: string }[];
   /** 剧本上有的、谁都可以公开宣称的角色：手机上才给对应的按钮 */
@@ -205,6 +210,10 @@ export const metaSeats = (m: RoomMeta): number[] => m.seatNs ?? Array.from({ len
 
 /** 座位怎么叫：旅行者是"旅1"（和说书人那边的 seatName 一致） */
 export const seatLabel = (n: number) => (n > 100 ? `旅${n - 100}` : `${n} 号`);
+/** 公开记录里的写法：和平板念的话一样，中间不空格 */
+export const seatTag = (n: number) => seatLabel(n).replace(' ', '');
+/** 今天天亮时公布的那句话里有没有人死（有就显示得更明显） */
+export const dawnKey = (ai: AiPublic) => !!ai.log?.some((x) => x.day === ai.day && x.key && x.text === ai.dawn);
 
 /** n 号的身份卡现在什么状态：没发 / 已发出 / 已送达 / 已看 */
 export function msgStatus(acks: Acks, n: number, id: string | undefined): 'none' | 'sent' | 'got' | 'read' {

@@ -294,7 +294,12 @@ describe('AI 说书人：一局从第 1 夜到结束（假的房间和手机）'
   it('公开记录：每次提名记下票数和谁举了手，处决也记下来', async () => {
     const { room } = await playGame(7, 2);
     const log = room.meta.ai!.log ?? [];
-    expect(log.some((x) => /提名 .+：\d+ 票（.+举手）/.test(x.text))).toBe(true);
+    const votes = log.filter((x) => /提名 .+：\d+ 票/.test(x.text));
+    expect(votes.length).toBeGreaterThan(0);
+    // 每次投票：举手的和没举手的加起来就是所有轮到的人，一个不漏、不重复
+    for (const v of votes) expect(new Set([...(v.up ?? []), ...(v.down ?? [])]).size).toBe((v.up ?? []).length + (v.down ?? []).length);
+    expect(votes.some((v) => (v.up ?? []).length > 0) && votes.some((v) => (v.down ?? []).length > 0)).toBe(true);
+    expect(log.some((x) => x.key)).toBe(true);
     expect(log.some((x) => x.text.includes('处决'))).toBe(true);
     expect(log.every((x) => x.day >= 1 && !!x.text)).toBe(true);
   });

@@ -1,7 +1,7 @@
 import { get, onDisconnect, onValue, push, ref, remove, runTransaction, set } from 'firebase/database';
 import type { CardContent } from '../ui/common';
 import { db, signIn } from './firebase';
-import { gotKey, newRoomCode, pickKey, roomPath, type Acks, type AiActs, type AiPublic, type EndInfo, type MsgBody, type PickAnswer, type RoomMeta, type RoomMsg, type SeatInfo } from './protocol';
+import { gotKey, newRoomCode, pickKey, roomPath, type Acks, type AiActs, type AiPublic, type EndInfo, type MsgBody, type PickAnswer, type PubLog, type RoomMeta, type RoomMsg, type SeatInfo } from './protocol';
 
 export { signIn };
 
@@ -58,6 +58,13 @@ export async function clearPrivate(code: string) {
   await remove(ref(db, roomPath(code, 'priv')));
   await remove(ref(db, roomPath(code, 'acks')));
   await remove(ref(db, roomPath(code, 'meta', 'end')));
+  await remove(ref(db, roomPath(code, 'meta', 'ai')));
+  await remove(ref(db, roomPath(code, 'meta', 'log')));
+}
+
+/** AI 局中途换成真人说书人：公开进度收掉（手机回到听说书人的样子），公开记录留着 */
+export async function endAi(code: string, log: PubLog) {
+  await set(ref(db, roomPath(code, 'meta', 'log')), clean(log));
   await remove(ref(db, roomPath(code, 'meta', 'ai')));
 }
 

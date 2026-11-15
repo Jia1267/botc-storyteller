@@ -243,6 +243,8 @@ function Seated({ code, seat, name, meta, seats }: { code: string; seat: number;
   // 圆桌：AI 局用 AI 公布的存活（它念完死讯才更新），说书人局用白天公布的
   const order = meta.table?.order ?? metaSeats(meta);
   const alive = meta.ai?.alive ?? meta.table?.alive ?? order;
+  // 公开记录：AI 在带时看 AI 的；AI 带到一半换成真人说书人，留下的那一段也还能看
+  const pubLog = meta.ai ? (meta.ai.log ?? []) : meta.log;
 
   return (
     <div className="stack">
@@ -263,9 +265,9 @@ function Seated({ code, seat, name, meta, seats }: { code: string; seat: number;
                 : '有消息会自动弹出来。看完点"看完了"。'}
       </p>
       {meta.phase === 'game' && <SeatRing order={order} alive={alive} ghost={meta.ai?.ghost} me={seat} seats={seats} />}
-      {meta.ai && meta.phase === 'game' && (
+      {pubLog && meta.phase === 'game' && (
         <button className="btn btn-ghost btn-sm" onClick={() => setShowLog(true)}>
-          公开记录（谁提名了谁、谁举了手、谁开了枪）
+          {meta.ai ? '公开记录（谁提名了谁、谁举了手谁没举、谁开了枪）' : '公开记录（AI 带的那一段）'}
         </button>
       )}
       {(role || meta.script) && (
@@ -288,7 +290,7 @@ function Seated({ code, seat, name, meta, seats }: { code: string; seat: number;
           坐错了，换座位
         </button>
       )}
-      {showLog && meta.ai && <PublicLog log={meta.ai.log ?? []} onClose={() => setShowLog(false)} />}
+      {showLog && pubLog && <PublicLog log={pubLog} onClose={() => setShowLog(false)} />}
       {showScript && meta.script && <ScriptRoles script={meta.script} title={meta.title} onClose={() => setShowScript(false)} />}
     </div>
   );

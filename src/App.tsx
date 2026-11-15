@@ -10,6 +10,7 @@ import { DayScreen } from './ui/Day';
 import { DealPhase } from './ui/Deal';
 import { dealCard } from './ui/dealCard';
 import { RoomProvider, RoomSheet, useRoom } from './ui/room/hostRoom';
+import { PublicLog } from './ui/room/PlayerInfo';
 import { EndScreen, LogView, Overlay, RolesRef, RulesSpeech, ScriptSheet } from './ui/End';
 import { GrimoirePanel, SpyView, phaseText } from './ui/Grimoire';
 import { Icon } from './ui/icons';
@@ -17,7 +18,7 @@ import { MiniGrimoire, NightScreen, nightProgress } from './ui/Night';
 import { SetupScreen } from './ui/Setup';
 import { Cover, TimerCtx, useTimerState } from './ui/Timer';
 
-type Panel = 'grimoire' | 'cover' | 'menu' | 'roles' | 'rules' | 'log' | 'sheet' | 'room' | null;
+type Panel = 'grimoire' | 'cover' | 'menu' | 'roles' | 'rules' | 'log' | 'sheet' | 'room' | 'pub' | null;
 
 // AI 说书人（平板放桌子中间）：用到时才加载
 const AiApp = lazy(() => import('./ui/ai/AiApp'));
@@ -93,12 +94,12 @@ export default function App() {
   // AI 说书人局：平板是公共屏幕，不显示魔典、菜单这些说书人自己看的东西
   if (s.ai)
     return (
-      <RoomProvider seatNs={seatNs} title={`${scriptOf(s).name} · AI 说书人`} phase={s.phase} roleCards={roleCards} script={script} table={ring}>
+      <RoomProvider seatNs={seatNs} title={`${scriptOf(s).name} · AI 说书人`} phase={s.phase} ai roleCards={roleCards} script={script} table={ring}>
         <UiCtx.Provider value={ui}>
           <TableCtx.Provider value={table}>
             <TimerCtx.Provider value={timer}>
               <Suspense fallback={<p className="dim" style={{ padding: 24 }}>正在打开 AI 说书人…</p>}>
-                <AiApp g={g} onExit={() => g.tweak((st) => delete st.ai)} />
+                <AiApp g={g} onExit={() => g.tweak((st) => delete st.ai)} onTakeover={g.dropAi} />
               </Suspense>
               {toast && <div className="toast" role="status">{toast}</div>}
             </TimerCtx.Provider>
@@ -173,6 +174,7 @@ export default function App() {
         {panel === 'log' && <LogView s={s} onClose={() => setPanel(null)} />}
         {panel === 'sheet' && <ScriptSheet sc={scriptOf(s)} onClose={() => setPanel(null)} />}
         {panel === 'room' && <RoomSheet seatNs={seatNs} onClose={() => setPanel(null)} />}
+        {panel === 'pub' && <PubLogSheet onClose={() => setPanel(null)} />}
         {panel === 'menu' && (
           <Sheet title="菜单" onClose={() => setPanel(null)}>
             <div className="stack">
@@ -188,6 +190,7 @@ export default function App() {
                 </div>
               </div>
               <RoomMenuItem onOpen={() => setPanel('room')} />
+              <PubLogItem onOpen={() => setPanel('pub')} />
               <button className="btn btn-ghost btn-block" onClick={() => setPanel('log')}>
                 本局记录
               </button>
@@ -240,6 +243,22 @@ function RoomMenuItem({ onOpen }: { onOpen: () => void }) {
       房间 {room.code}（二维码、谁在线）
     </button>
   );
+}
+
+/** 这局前面是 AI 带的：菜单里能看那一段的公开记录（谁举了手、谁的票用掉了） */
+function PubLogItem({ onOpen }: { onOpen: () => void }) {
+  const room = useRoom();
+  if (!room.meta?.log) return null;
+  return (
+    <button className="btn btn-ghost btn-block" onClick={onOpen}>
+      公开记录（AI 带的那一段）
+    </button>
+  );
+}
+
+function PubLogSheet({ onClose }: { onClose: () => void }) {
+  const room = useRoom();
+  return <PublicLog log={room.meta?.log ?? []} onClose={onClose} />;
 }
 
 /** 发身份时的顶栏：开着房间是大家同时看，不是一个一个传 */

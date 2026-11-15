@@ -79,6 +79,16 @@ export function useGame() {
     setData((d) => (d.hist.length ? { cur: d.hist[d.hist.length - 1], hist: d.hist.slice(0, -1) } : d));
   }, []);
 
+  /** AI 带到一半换成真人说书人：撤销历史里也去掉 AI，撤销上一步不会又变回 AI 带 */
+  const dropAi = useCallback(() => {
+    const strip = (x: GameState): GameState => {
+      const next = { ...x };
+      delete next.ai;
+      return next;
+    };
+    setData((d) => ({ cur: strip(d.cur), hist: d.hist.map(strip) }));
+  }, []);
+
   const reset = useCallback(() => {
     setData((d) => {
       const s: GameState = { ...newGame(), style: d.cur.style };
@@ -92,7 +102,7 @@ export function useGame() {
     });
   }, []);
 
-  return { s: data.cur, hist: data.hist, prev: data.hist[data.hist.length - 1] ?? null, canUndo: data.hist.length > 0, commit, tweak, undo, reset };
+  return { s: data.cur, hist: data.hist, prev: data.hist[data.hist.length - 1] ?? null, canUndo: data.hist.length > 0, commit, tweak, undo, reset, dropAi };
 }
 
 export type Game = ReturnType<typeof useGame>;

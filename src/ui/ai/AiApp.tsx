@@ -12,7 +12,7 @@ import { seeded } from '../../engine/rng';
 import { SLOT_TITLE, endLines } from '../../engine/scripts';
 import { setScript, shuffleSeats, startDeal } from '../../engine/setup';
 import { watchOffset } from '../../room/api';
-import { handVotes, msgStatus, voteGoal, type AiPublic } from '../../room/protocol';
+import { dawnKey, handVotes, msgStatus, voteGoal, type AiPublic } from '../../room/protocol';
 import type { Game } from '../../store';
 import { dealCard } from '../dealCard';
 import { EndScreen } from '../End';
@@ -20,6 +20,7 @@ import { BottomBar, ConfirmButton } from '../common';
 import { spyRows } from '../Grimoire';
 import { NightPhones, useNightUnread } from '../room/nightRoom';
 import { RoomJoin, useRoom, type HostRoom } from '../room/hostRoom';
+import { PublicLog } from '../room/PlayerInfo';
 import { aiStep } from './aiHost';
 
 /* ---------------- 声音 ---------------- */
@@ -102,7 +103,7 @@ function useWakeLock(on: boolean): boolean {
 
 /* ---------------- 入口 ---------------- */
 
-export default function AiApp({ g, onExit }: { g: Game; onExit: () => void }) {
+export default function AiApp({ g, onExit, onTakeover }: { g: Game; onExit: () => void; onTakeover: () => void }) {
   const s = g.s;
   const room = useRoom();
   const say = useVoice();
@@ -129,6 +130,14 @@ export default function AiApp({ g, onExit }: { g: Game; onExit: () => void }) {
           <b>AI 说书人 · {scriptOf(s).name}</b>
           <small>{room.code ? `房间 ${room.code}` : '还没开房间'}</small>
         </div>
+        {(s.phase === 'night' || s.phase === 'day') && (
+          <ConfirmButton
+            className="btn btn-ghost btn-sm"
+            label="换真人说书人"
+            confirmLabel="再点一次：这台平板马上显示魔典，先拿起来别让玩家看到"
+            onConfirm={onTakeover}
+          />
+        )}
         {room.code && (
           <ConfirmButton
             className="btn btn-ghost btn-sm"
@@ -292,6 +301,7 @@ function AiTable({ g, room, say }: { g: Game; room: HostRoom; say: (t: string) =
   const now = useServerNow();
   const unread = useNightUnread(s) ?? [];
   const skip = useRef(false);
+  const [showLog, setShowLog] = useState(false);
   const waitSince = useRef<{ key: string; at: number }>({ key: '', at: Date.now() });
   useAiHost(g, room, say, now, unread, skip);
 
@@ -320,7 +330,7 @@ function AiTable({ g, room, say }: { g: Game; room: HostRoom; say: (t: string) =
           </p>
         )}
         {ai?.say && <p className="ai-say">{ai.say}</p>}
-        {s.phase === 'day' && ai?.dawn && !ai.say?.includes(ai.dawn) && <p className="muted">今天天亮时：{ai.dawn}</p>}
+        {s.phase === 'day' && ai?.dawn && !ai.say?.includes(ai.dawn) && <p className={`pub-item${dawnKey(ai) ? ' key' : ''}`}>今天天亮时：{ai.dawn}</p>}
         {s.phase === 'night' && <p className="muted">{unread.length ? `还在等 ${unread.length} 个人点手机。` : '网页在处理……'}</p>}
         <div className="ai-seats">
           {s.seats.map((x) => {
@@ -344,13 +354,18 @@ function AiTable({ g, room, say }: { g: Game; room: HostRoom; say: (t: string) =
           <div className="card stack" style={{ gap: 4 }}>
             <b>今天的提名</b>
             {ai.results.map((r, i) => (
-              <p key={i}>
+              <p key={i} className={r.text.includes('待处决') ? 'nom-key' : undefined}>
                 {seatName(r.by)} → {seatName(r.target)}：{r.votes} 票，{r.text}
               </p>
             ))}
           </div>
         )}
         <div className="row" style={{ gap: 8 }}>
+          {ai && (
+            <button className="btn btn-ghost btn-sm" onClick={() => setShowLog(true)}>
+              公开记录
+            </button>
+          )}
           {ai?.say && (
             <button className="btn btn-ghost btn-sm" onClick={() => say(ai.say!)}>
               再念一遍
@@ -387,6 +402,7 @@ function AiTable({ g, room, say }: { g: Game; room: HostRoom; say: (t: string) =
         )}
       </div>
       <NightPhones s={s} />
+      {showLog && <PublicLog log={ai?.log ?? []} onClose={() => setShowLog(false)} />}
     </main>
   );
 }
