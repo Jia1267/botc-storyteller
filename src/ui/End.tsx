@@ -362,22 +362,33 @@ export function ScriptSheet({ sc: start, onClose }: { sc: ScriptDef; onClose: ()
   };
   return (
     <Overlay title={`剧本图 · ${sc.name}`} onClose={onClose}>
-      <div className="row" style={{ gap: 6, marginBottom: 10 }}>
-        {tabs.map((x) => (
-          <button key={x.id} className={`btn btn-sm ${x.id === sc.id ? 'btn-primary' : 'btn-outline'}`} onClick={() => { setSc(x); setMsg(''); }}>
-            {x.name}
-          </button>
+      {/* 剧本多：横着一行滑动，官方和中文社区分开，不占半屏 */}
+      <div className="tab-strip" role="tablist" aria-label="换一个剧本">
+        {[
+          { name: '官方', xs: tabs.filter((x) => !x.community) },
+          { name: '中文社区', xs: tabs.filter((x) => x.community) },
+        ].map((grp) => (
+          <div key={grp.name} className="row" style={{ gap: 6, flexWrap: 'nowrap', alignItems: 'center' }}>
+            <span className="dim" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{grp.name}</span>
+            {grp.xs.map((x) => (
+              <button
+                key={x.id}
+                role="tab"
+                aria-selected={x.id === sc.id}
+                className={`btn btn-sm ${x.id === sc.id ? 'btn-primary' : 'btn-outline'}`}
+                style={{ whiteSpace: 'nowrap' }}
+                ref={(el) => {
+                  if (el && x.id === sc.id) el.scrollIntoView({ block: 'nearest', inline: 'center' });
+                }}
+                onClick={() => { setSc(x); setMsg(''); }}
+              >
+                {x.name}
+              </button>
+            ))}
+          </div>
         ))}
       </div>
-      <p className="dim" style={{ marginBottom: 8 }}>
-        {sc.min}–{sc.max} 人 · {sc.roles.length} 个角色。双指可以放大看。
-      </p>
-      {src ? (
-        <img src={src} alt={`${sc.name}剧本图`} style={{ width: '100%', borderRadius: 8, display: 'block' }} />
-      ) : (
-        <p className="dim">正在画剧本图……</p>
-      )}
-      <div className="row" style={{ marginTop: 12 }}>
+      <div className="row" style={{ margin: '10px 0 8px' }}>
         <button className="btn btn-primary grow" onClick={share}>
           分享给玩家
         </button>
@@ -385,7 +396,15 @@ export function ScriptSheet({ sc: start, onClose }: { sc: ScriptDef; onClose: ()
           保存图片
         </a>
       </div>
-      {msg && <p className="dim" style={{ marginTop: 8 }}>{msg}</p>}
+      {msg && <p className="dim" style={{ marginBottom: 8 }}>{msg}</p>}
+      <p className="dim" style={{ marginBottom: 8 }}>
+        {sc.min}–{sc.max} 人 · {sc.roles.length} 个角色。双指可以放大看。屏幕上调暗了一点，免得夜里晃到玩家；分享和保存的是原图。
+      </p>
+      {src ? (
+        <img src={src} alt={`${sc.name}剧本图`} style={{ width: '100%', borderRadius: 8, display: 'block', filter: 'brightness(0.8)' }} />
+      ) : (
+        <p className="dim">正在画剧本图……</p>
+      )}
       <p className="dim" style={{ marginTop: 8 }}>在微信里打开时，长按图片就能直接发给朋友或保存。</p>
     </Overlay>
   );

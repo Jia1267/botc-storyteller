@@ -589,7 +589,7 @@ export function dreamerChoices(s: GameState, actorN: number, target: number, rng
   });
   if (!malfunction(s, actorN) && !mustLie(s, 'dreamer')) {
     const out = [
-      mk('std', truthful, 0, `${realGood ? `他真实角色是善良的【${roleName(real)}】` : `他真实角色是邪恶的【${roleName(real)}】`}${samePair ? '，和上次查他给的一样' : '，另一个挑不在场的角色'}。`, true, {
+      mk('std', truthful, 0, `${realGood ? `他真实角色是善良角色【${roleName(real)}】${isEvil(seatOf(s, target)) ? '（他现在是邪恶阵营，但角色还是善良角色）' : ''}` : `他真实角色是邪恶角色【${roleName(real)}】${!isEvil(seatOf(s, target)) ? '（他现在是善良阵营，但角色还是邪恶角色）' : ''}`}${samePair ? '，和上次查他给的一样' : '，另一个挑不在场的角色'}。`, true, {
         standard: true,
       }),
     ];

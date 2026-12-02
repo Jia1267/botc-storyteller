@@ -58,6 +58,8 @@ export interface HbCtx {
   open: boolean | null;
   /** 代号X：每个人被点了几次 */
   counts?: Record<number, number>;
+  /** 另外敲的那扇门（血腥玛丽：白天有人提到她） */
+  extra?: { seat: number; open: boolean | null } | null;
   /** 他能力失灵（醉酒、中毒） */
   bad: boolean;
 }
@@ -99,6 +101,8 @@ export interface HbNight {
   opts?: (s: GameState, x: Seat) => { id: string; label: string; evil?: boolean }[];
   /** 被选的人要问开不开门 */
   knock?: (s: GameState) => boolean;
+  /** 还可以另外敲一个人的门（血腥玛丽：白天有人提到她）：[问题, 是, 否, 选人的标题] */
+  extraKnock?: [string, string, string, string];
   /** 说书人给他的信息 */
   give?: (s: GameState) => HbGive[];
   /** 给几个人/几个角色 */
@@ -160,7 +164,7 @@ const wake = (x: Seat) => `叫醒 ${seatName(x.n)}`;
 export const HB_NIGHT: Partial<Record<HbId, HbNight>> = {
   ladyoflake: {
     first: true, other: true, offer: 2,
-    suggest: (c, rng) => ({ roles: shuffle(outOfPlay(c.s, 'townsfolk'), rng).slice(0, 2), note: '一般给两个不在场的镇民能力，可以换。' }),
+    suggest: (c, rng) => ({ roles: shuffle(outOfPlay(c.s, 'townsfolk'), rng).slice(0, 2), note: '网页先挑了两个不在场的镇民，可以换成别的善良角色。' }),
     effects: (c) => (c.opt ? [{ seat: c.actor.n, what: 'gain', role: c.opt as RoleId, on: true, label: `${seatName(c.actor.n)} 的能力换成【${roleName(c.opt as RoleId)}】` }] : []),
     todo: (_s, x) => `${wake(x)}，给他看你挑的两个能力，让他选一个。`,
   },
@@ -304,7 +308,7 @@ export const HB_NIGHT: Partial<Record<HbId, HbNight>> = {
     other: true, noWake: true, oneEffect: true,
     when: (s, x) => diedJustNow(s, x) && notDone(s, 'shaxing', x.n),
     effects: (c) => bothSides(c.s, c.actor.n, (x) => x.alive).map((n) => killFx(n, false)),
-    todo: (_s, x) => `煞星（${seatName(x.n)}）死了，他不醒：你决定要不要让他左右最近的一个活人死亡（最多一个，也可以都不勾）。`,
+    todo: (_s, x) => `煞星（${seatName(x.n)}）死了，他不醒：你决定要不要让他左右最近的一个活人死亡（最多一个，也可以没人死）。`,
   },
   trickortreat: {
     first: true, other: true,
@@ -322,10 +326,10 @@ export const HB_NIGHT: Partial<Record<HbId, HbNight>> = {
       const t = c.picks[0] ? seatOf(s, c.picks[0]) : null;
       if (s.night === 1 || !t || c.open !== true || c.bad) return [];
       if (teamOf(t.role) === 'townsfolk' && s.hb.trick)
-        return [{ seat: c.actor.n, what: 'gain', role: s.hb.trick.tf, on: true, label: `${seatName(c.actor.n)} 获得【${roleName(s.hb.trick.tf)}】的能力到明天黄昏` }];
+        return [{ seat: c.actor.n, what: 'gain', role: s.hb.trick.tf, on: true, label: `${seatName(c.actor.n)} 获得开局给他看的【${roleName(s.hb.trick.tf)}】的能力，到明天黄昏` }];
       return [poisonFx(c.actor.n, false)];
     },
-    todo: (s, x) => (s.night === 1 ? `${wake(x)}，给他看一个镇民角色和一个邪恶角色。` : `${wake(x)}，让他指一名活着的玩家去敲门；再叫醒那人问他开不开门。`),
+    todo: (s, x) => (s.night === 1 ? `${wake(x)}，给他看一个镇民角色和一个邪恶角色。` : `${wake(x)}，让他指一名活着的玩家去敲门（被敲的人怎么问在下面）。`),
   },
   jiutuo: {
     other: true, noWake: true,
@@ -367,7 +371,7 @@ export const HB_NIGHT: Partial<Record<HbId, HbNight>> = {
       if (!t || c.open === null) return [];
       return c.open ? [killFx(t, !c.bad)] : [poisonFx(t, !c.bad)];
     },
-    todo: (_s, x) => `${wake(x)}，让他指一名玩家去敲门；再叫醒那人问他开不开门。`,
+    todo: (_s, x) => `${wake(x)}，让他指一名玩家去敲门（被敲的人怎么问在下面）。`,
   },
   hypnotist: {
     other: true,
@@ -378,7 +382,12 @@ export const HB_NIGHT: Partial<Record<HbId, HbNight>> = {
       if (!t || t.role !== 'trickortreat' || c.actor.used) return [];
       return [{ seat: t.n, what: 'evil', on: !c.bad, label: `${seatName(t.n)}（要糖小孩）变成邪恶` }, poisonFx(c.actor.n, !c.bad, true)];
     },
-    todo: (_s, x) => `${wake(x)}，让他指一名玩家去敲门；再叫醒那人问他开不开门。`,
+    notify: (c) => {
+      const t = c.picks[0] ? seatOf(c.s, c.picks[0]) : null;
+      if (!t || t.role !== 'trickortreat' || c.actor.used || c.bad) return [];
+      return [{ seat: t.n, title: '你的阵营变了', big: ['你现在是邪恶阵营'] }];
+    },
+    todo: (_s, x) => `${wake(x)}，让他指一名玩家去敲门（被敲的人怎么问在下面）。`,
   },
   qingyilou: {
     other: true,
@@ -396,8 +405,12 @@ export const HB_NIGHT: Partial<Record<HbId, HbNight>> = {
   bloodymary: {
     other: true, demon: true,
     pick: () => ({ n: 1 }),
-    effects: (c) => (c.picks[0] ? [killFx(c.picks[0], !c.bad, true)] : []),
-    todo: (_s, x) => `${wake(x)}，让他指一名玩家：那人死亡。今天白天有人提到她的话，她还可以去敲那人的门（开门就死，在下面另外勾）。`,
+    extraKnock: ['今天白天有人提到血腥玛丽吗？', '有人提到', '没有', '是谁提到的？他还可以去敲那人的门'],
+    effects: (c) => [
+      ...(c.picks[0] ? [killFx(c.picks[0], !c.bad, true)] : []),
+      ...(c.extra?.seat && c.extra.open && c.extra.seat !== c.picks[0] ? [{ ...killFx(c.extra.seat, !c.bad, true), label: `${seatName(c.extra.seat)} 开了门：死亡` }] : []),
+    ],
+    todo: (_s, x) => `${wake(x)}，让他指一名玩家：那人死亡。`,
   },
   tyrant: {
     other: true, demon: true,
@@ -442,6 +455,8 @@ export interface HbPayload {
   truth?: boolean;
   /** 要糖小孩第一晚的两个角色 */
   roles?: RoleId[];
+  /** 另外敲的门（血腥玛丽） */
+  extra?: { seat: number; open: boolean } | null;
   effects: HbEffect[];
 }
 
@@ -455,45 +470,69 @@ export interface HbDay {
   roles?: (s: GameState) => RoleId[];
   /** 记一句话（送报童的新闻） */
   text?: string;
+  /** 只能选这些人（不写 = 按 pick.alive） */
+  only?: (s: GameState, x: Seat) => number[];
+  /** 选人那一行的标题 */
+  pickLabel?: string;
   note: (s: GameState, x: Seat) => string;
+  /** 主按钮上写的结果（点了会发生什么）；也作为点完后的提示 */
+  result: (s: GameState, x: Seat, a: { seats: number[]; role: RoleId | null; text: string }) => string;
 }
+
+const listSeats = (ns: number[]) => ns.map(seatName).join('、');
 
 export const HB_DAY: Partial<Record<HbId, HbDay>> = {
   bard: {
     label: (s, x) => `游歌者（${seatName(x.n)}）公开选人${s.hb.bard?.day === s.night ? '（今天选过了，改）' : ''}`,
     pick: { n: 20, upTo: true, alive: true },
+    pickLabel: '他公开选了谁？（可以不选）',
     note: () => '点出他公开选的活着的玩家：其中的镇民从现在起醉酒，直到他下次再选。上一次选的人清醒了。',
+    result: (s, x, a) => {
+      const tf = a.seats.filter((m) => teamOf(seatOf(s, m).role) === 'townsfolk');
+      if (malfunction(s, x.n)) return '记下：他能力无效，没人醉酒';
+      return tf.length ? `${listSeats(tf)} 醉酒` : '记下：选的人里没有镇民，没人醉酒';
+    },
   },
   riddler: {
     label: (_s, x) => `谜语人（${seatName(x.n)}）来要谜语`,
     text: '你给他的谜语（记进本局记录，可以不写）',
+    result: () => '记下谜语',
     note: (s) => `谜底指向一个在场的角色，例如：${shuffle([...new Set(s.seats.filter((x) => !x.traveller).map((x) => x.role))], Math.random).slice(0, 4).map(roleName).join('、')}。`,
   },
   facechanger: {
     label: (_s, x) => `变脸师（${seatName(x.n)}）证明自己是某个善良角色`,
     roles: (s) => scriptRoles(s, ['townsfolk', 'outsider']).filter((r) => r !== 'facechanger'),
     note: () => '你觉得他认真"疯狂"地证明了（而且和之前证明的不同），就点那个角色：今晚到明天黄昏他有这个能力。',
+    result: (_s, x, a) => (a.role ? `${seatName(x.n)} 今晚到明天黄昏有【${roleName(a.role)}】的能力` : '先选一个角色'),
   },
   truelover: {
     label: (_s, x) => `真心人（${seatName(x.n)}）发起互换`,
     when: (_s, x) => !x.used,
-    note: () => '大家来找你口头互换角色后，他私下问"有没有人说谎"：按每个人真实的角色回答。点"记下来"后这个能力用掉。',
+    note: () => '大家来找你口头互换角色后，他私下问"有没有人说谎"：按每个人真实的角色回答。点下面的按钮后这个能力用掉。',
+    result: () => '记下：他的能力用掉了',
   },
   newsboy: {
     label: (s, x) => `送报童（${seatName(x.n)}）来要新闻${s.hb.news?.day === s.night ? '（改）' : ''}`,
     text: '你给他的新闻',
     note: () => '新闻可真可假。他公开宣读了的话，今晚网页会叫醒他告诉他真假。',
+    result: () => '记下新闻：他宣读了今晚会叫醒他',
   },
   silversmith: {
     label: (_s, x) => `银匠（${seatName(x.n)}）：最后一个白天`,
     pick: { n: 1, alive: true },
+    pickLabel: '他选了谁？',
+    result: (_s, _x, a) => `处决 ${seatName(a.seats[0])}`,
     note: (s, x) => `你觉得这是最后一个白天时，在处决前让他选一名活着的玩家：那人立即被处决，今天就结束了。${malfunction(s, x.n) ? '他现在能力无效：不该处决，点「算了」。' : ''}`,
   },
   bloodymary: {
-    label: (_s, x) => `血腥玛丽（${seatName(x.n)}）高喊"血腥玛丽！"`,
-    when: (s, x) => !x.used && s.seats.filter((y) => y.alive).length > 5,
+    label: (_s, x) => `血腥玛丽（${seatName(x.n)}）高喊「血腥玛丽！」`,
+    when: (s, x) => !x.used && !s.hb.done.includes('bloodymary-shout') && s.seats.filter((y) => y.alive).length > 5,
     pick: { n: 1, upTo: true, alive: true },
-    note: () => '整局一次。你决定她死不死：要她死，就点一名活着的爪牙接任血腥玛丽；不点就当她没事。',
+    only: (s) => s.seats.filter((y) => y.alive && teamOf(y.role) === 'minion').map((y) => y.n),
+    pickLabel: '让谁接任血腥玛丽？（只能选活着的爪牙；不选 = 他没事）',
+    note: (s) =>
+      `整局一次。你决定他死不死：要他死，就点一名活着的爪牙接任血腥玛丽。${s.seats.some((y) => y.alive && teamOf(y.role) === 'minion') ? '' : '现在没有活着的爪牙，只能当他没事。'}`,
+    result: (_s, x, a) => (a.seats[0] ? `${seatName(x.n)} 死亡，${seatName(a.seats[0])} 变成血腥玛丽` : '他没事，什么都不发生'),
   },
 };
 
@@ -530,16 +569,18 @@ export function hbDayUse(s: GameState, r: HbId, n: number, a: { seats: number[];
       log(`${who}在最后一个白天选了 ${a.seats.map(seatName).join('、') || '（没选）'}`);
       break;
     case 'bloodymary': {
+      // 整局一次：接任的人也不能再喊
       x.used = true;
+      if (!s.hb.done.includes('bloodymary-shout')) s.hb.done.push('bloodymary-shout');
       const heir = a.seats[0];
       if (heir) {
-        kill(s, n, 'day', '高喊"血腥玛丽"后死亡');
+        kill(s, n, 'day', '高喊「血腥玛丽」后死亡');
         const h = seatOf(s, heir);
         const from = h.role;
         h.role = 'bloodymary';
         s.roleSince[heir] = s.night;
-        log(`${who}高喊"血腥玛丽"：她死了，${seatName(heir)}（原${roleName(from)}）变成血腥玛丽`);
-      } else log(`${who}高喊"血腥玛丽"：什么都没有发生`);
+        log(`${who}高喊「血腥玛丽」：他死了，${seatName(heir)}（原${roleName(from)}）变成血腥玛丽`);
+      } else log(`${who}高喊「血腥玛丽」：什么都没有发生`);
       break;
     }
   }

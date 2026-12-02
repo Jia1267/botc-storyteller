@@ -507,6 +507,15 @@ function DayResult({ g }: { g: Game }) {
         {s.executed !== undefined && (
           <SayBox lines={executionLines(s.executed, s.style, s.executed !== null && seatOf(s, s.executed).alive)} title="对所有人说" />
         )}
+        {typeof s.executed === 'number' && seatOf(s, s.executed).role === 'bard' && !seatOf(s, s.executed).alive && !s.seats.some((y) => y.alive && y.role === 'bard') && (() => {
+          const freed = s.tempDrunk.filter((d) => d.why === '游歌者' && d.from <= s.night && s.night <= d.to).map((d) => d.seat);
+          return freed.length ? (
+            <div className="card">
+              <b>游歌者死了：{freed.map(seatName).join('、')} 恢复清醒</b>
+              <p className="dim">他们的能力从现在起正常生效。不要公开说。</p>
+            </div>
+          ) : null;
+        })()}
         {s.tempDrunk.some((d) => d.why === '吟游诗人' && d.from === s.night) && (
           <div className="card card-warn">
             <b>吟游诗人：爪牙被处决死亡，从现在到明天黄昏，除吟游诗人外所有人都醉酒。</b>
@@ -640,7 +649,7 @@ function AmnesiacSheet({ g, onClose }: { g: Game; onClose: () => void }) {
         <p>听他猜完，按接近程度回答他：</p>
         <div className="role-grid">
           {AMNESIAC_ANSWERS.map((x) => (
-            <button key={x} className="role-chip" style={ans === x ? { boxShadow: '0 0 0 2px var(--gold) inset' } : undefined} onClick={() => setAns(x)}>
+            <button key={x} className={`role-chip${ans === x ? ' sel' : ''}`} aria-pressed={ans === x} onClick={() => setAns(x)}>
               {x}
             </button>
           ))}
@@ -1993,18 +2002,21 @@ function HbDaySheet({ g, r, onClose }: { g: Game; r: HbId; onClose: () => void }
   const [text, setText] = useState('');
   const pool = d.roles?.(s) ?? [];
   const note = useMemo(() => d.note(s, x), [d, s, x]);
+  const ui = useUi();
   const ready = (!d.roles || !!role) && (!d.pick || d.pick.upTo || seats.length === d.pick.n);
-  const blocked = d.pick?.alive ? s.seats.filter((y) => !y.alive).map((y) => y.n) : [];
+  const only = d.only?.(s, x);
+  const blocked = only ? s.seats.filter((y) => !only.includes(y.n)).map((y) => y.n) : d.pick?.alive ? s.seats.filter((y) => !y.alive).map((y) => y.n) : [];
+  const result = d.result(s, x, { seats, role, text: text.trim() });
   return (
     <Sheet title={d.label(s, x)} onClose={onClose}>
       <div className="stack">
         <p className="dim">{note}</p>
         {malfunction(s, x.n) && <p className="dim">他现在能力无效（{x.role !== r && !s.gained[x.n] ? `其实是${roleName(x.role)}` : '醉酒或中毒'}）：可以不生效。</p>}
-        {d.pick && <SeatPicker s={s} selected={seats} max={Math.min(d.pick.n, s.count)} onChange={setSeats} disabled={blocked} label={d.pick.upTo ? '他选了谁？（可以不选）' : '他选了谁？'} />}
+        {d.pick && <SeatPicker s={s} selected={seats} max={Math.min(d.pick.n, s.count)} onChange={setSeats} disabled={blocked} label={d.pickLabel ?? (d.pick.upTo ? '他选了谁？（可以不选）' : '他选了谁？')} />}
         {d.roles && (
           <div className="role-grid compact">
             {pool.map((p) => (
-              <button key={p} className="role-chip" style={role === p ? { boxShadow: '0 0 0 2px var(--gold) inset' } : undefined} onClick={() => setRole(p)}>
+              <button key={p} className={`role-chip${role === p ? ' sel' : ''}`} aria-pressed={role === p} onClick={() => setRole(p)}>
                 {roleName(p)}
               </button>
             ))}
@@ -2020,10 +2032,11 @@ function HbDaySheet({ g, r, onClose }: { g: Game; r: HbId; onClose: () => void }
               // 银匠：他选的人立即被处决（他能力失灵时由你决定，不点就算了）
               if (r === 'silversmith' && seats[0]) execute(st, seats[0], '被银匠选中，立即处决');
             });
+            ui.toast(result);
             onClose();
           }}
         >
-          {!ready ? '先选完' : r === 'silversmith' ? `处决 ${seatName(seats[0])}` : '记下来'}
+          {!ready ? '先选完' : result}
         </button>
         <button className="btn btn-outline btn-block" onClick={onClose}>
           算了

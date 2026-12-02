@@ -575,3 +575,26 @@ details.more[open] summary svg { transform: rotate(180deg); }
 .pub-item.key small { font-weight: 400; }
 .nom-key { color: var(--gold-2); font-weight: 700; }
 .ai-say-sm { color: var(--text-2, #bfb1a1); font-style: italic; line-height: 1.6; }
+
+/* ---------- 中文社区原创角色的夜里步骤 ---------- */
+.sec { font-size: 13px; color: var(--text-3); }
+.sec b { color: var(--gold-2); font-size: 15px; }
+.split-top { border-top: 1px solid var(--line); padding-top: 12px; }
+.role-chip.sel { border-color: var(--gold); background: rgba(209, 173, 102, 0.18); box-shadow: 0 0 0 2px var(--gold) inset; }
+.fx-list { display: flex; flex-direction: column; gap: 8px; }
+.fx-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left;
+  border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 17px; cursor: pointer;
+}
+.fx-row .box {
+  flex: none; width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--line-2);
+  display: grid; place-items: center; font-weight: 900; font-size: 16px; color: var(--gold-ink);
+}
+.fx-row.on { border-color: var(--gold); background: rgba(209, 173, 102, 0.12); }
+.fx-row.on .box { background: var(--gold); border-color: var(--gold); }
+.fx-row.kill.on { border-color: var(--evil); background: var(--evil-bg); }
+.fx-row.kill.on .box { background: var(--evil); border-color: var(--evil); }
+.fx-row.poison.on { border-color: var(--poison); background: rgba(143, 209, 123, 0.12); }
+.fx-row.poison.on .box { background: var(--poison); border-color: var(--poison); }
+.tab-strip { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.seat-btn .ord.cnt { left: auto; right: 4px; }

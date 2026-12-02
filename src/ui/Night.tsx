@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { ROLES, TEAM_NAME, isPuppet, roleName, type RoleId } from '../engine/roles';
 import { balance, recommend } from '../engine/balance';
 import {
-  aliveNeighbors, believedRole, drunkActive, circleOrder, demonSeat, diedOnDay, seatOf, isDemonSeat, isEvil, isPoisoned, lilMonsta, malfunction, mustLie, scriptOf, seatLabel, seatName,
+  aliveNeighbors, believedRole, drunkActive, circleOrder, inPlay, demonSeat, diedOnDay, seatOf, isDemonSeat, isEvil, isPoisoned, lilMonsta, malfunction, mustLie, scriptOf, seatLabel, seatName,
   teamOf, townsfolkNeighbors,
 } from '../engine/core';
 import {
@@ -28,7 +28,7 @@ import {
 import { SLOT_TITLE, abilityNoSetup, dawnLines, hadikhiaLifeLines, librarianZeroLines, lilmonstaPhoneLines, phoneDuskLines, slotLines } from '../engine/scripts';
 import type { GameState, Seat, SlotId } from '../engine/types';
 import { stepRng, type Game } from '../store';
-import { BottomBar, ChoicePanel, ConfirmButton, DoBox, SayBox, SeatPicker, Sheet, TableCtx, TwoChoice, drunkWhy, roleCard, seatMarks, usePoint, useUi } from './common';
+import { BottomBar, ChoicePanel, ConfirmButton, DoBox, LeanTag, SayBox, SeatPicker, Sheet, TableCtx, TwoChoice, drunkWhy, roleCard, seatMarks, usePoint, useUi } from './common';
 import { shuffle } from '../engine/rng';
 import { GrimoirePanel, spyRows } from './Grimoire';
 import { Icon } from './icons';
@@ -174,7 +174,7 @@ function ActorLine({ s, actor, slot }: { s: GameState; actor: Seat; slot: SlotId
   return (
     <>
       <div className="who">
-        {slot === 'widow' ? '寡妇是' : phones ? '轮到' : '叫醒'} <b>{seatName(actor.n)}</b>
+        {slot === 'widow' ? '寡妇是' : isHb(slot) && HB_NIGHT[slot]?.noWake ? '不叫醒' : phones ? '轮到' : '叫醒'} <b>{seatName(actor.n)}</b>
         {!actor.alive && actor.role === 'zombuul' && '（僵怖，假死中）'}
         {why}
         {slot === 'scarletwoman' && '（红唇女郎，白天已接任恶魔）'}
@@ -3284,19 +3284,34 @@ function MoonchildStep({ g, s }: { g: Game; s: GameState }) {
 /* ---------------- 梦殒春宵 ---------------- */
 
 /** 只列这些角色的角色表（可以给某些角色写上为什么不能选） */
-function RoleGrid({ roles, value, onPick, why }: { roles: RoleId[]; value: RoleId | null; onPick: (r: RoleId) => void; why?: (r: RoleId) => string | null }) {
+function RoleGrid({
+  roles, value, values, onPick, why, mark,
+}: {
+  roles: RoleId[];
+  value: RoleId | null;
+  /** 多选时选中的那几个 */
+  values?: RoleId[];
+  onPick: (r: RoleId) => void;
+  why?: (r: RoleId) => string | null;
+  /** 角上的小字（例如"在场"） */
+  mark?: (r: RoleId) => string | null;
+}) {
   return (
     <div className="role-grid compact">
       {roles.map((r) => {
         const no = why?.(r) ?? null;
+        const sel = value === r || !!values?.includes(r);
+        const m = mark?.(r) ?? null;
         return (
           <button
             key={r}
-            className={`role-chip${teamOf(r) === 'minion' || teamOf(r) === 'demon' ? ' evil-c' : ''}`}
-            style={{ ...(value === r ? { boxShadow: '0 0 0 2px var(--gold) inset' } : {}), ...(no ? { opacity: 0.45 } : {}) }}
+            className={`role-chip${teamOf(r) === 'minion' || teamOf(r) === 'demon' ? ' evil-c' : ''}${sel ? ' sel' : ''}`}
+            style={no ? { opacity: 0.45 } : undefined}
+            aria-pressed={sel}
             onClick={() => onPick(r)}
           >
             {roleName(r)}
+            {m && <small>{m}</small>}
           </button>
         );
       })}
@@ -5287,23 +5302,32 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
   const ui = useUi();
   const bad = malfunction(s, actor.n);
   const [skip, setSkip] = useState(false);
+  // 整局一次的能力：今晚用不用（null = 还没问）
+  const [useAns, setUseAns] = useState<boolean | null>(null);
   const [picks, setPicks] = useState<number[]>([]);
   const [opt, setOpt] = useState<string | null>(null);
   const [open, setOpen] = useState<boolean | null>(null);
   // 代号X：每个人被点了几次
   const [counts, setCounts] = useState<Record<number, number>>({});
+  // 血腥玛丽：白天有人提到她吗、谁、开不开门
+  const [extraOn, setExtraOn] = useState<boolean | null>(null);
+  const [extraPick, setExtraPick] = useState<number[]>([]);
+  const [extraOpen, setExtraOpen] = useState<boolean | null>(null);
+  // 煞星这类"最多一个"：选了第几个（null = 用网页推荐，-1 = 都不）
+  const [oneSel, setOneSel] = useState<number | null>(null);
   const pickSpec = spec.pick?.(s, actor) ?? null;
   const opts = spec.opts?.(s, actor) ?? null;
   const give = spec.give?.(s) ?? [];
   const knock = !!spec.knock?.(s);
-  // 同一晚被敲过门的人只问一次：沿用他第一次的回答
+  // 同一晚被敲过门的人只问一次：沿用他第一次的回答，不能改
   const knocked = knock && picks[0] ? s.ns?.knocks?.[picks[0]] : undefined;
-  useEffect(() => {
-    if (knocked !== undefined) setOpen(knocked);
-  }, [knocked]);
-  const ctx = { s, actor, picks, opt, open, bad, counts };
+  const openVal = knocked ?? open;
+  const extraSeat = extraOn ? (extraPick[0] ?? null) : null;
+  const extraKnocked = extraSeat ? (s.ns?.knocks?.[extraSeat] ?? (knock && extraSeat === picks[0] && openVal !== null ? openVal : undefined)) : undefined;
+  const extraOpenVal = extraKnocked ?? extraOpen;
+  const ctx = { s, actor, picks, opt, open: openVal, bad, counts, extra: extraSeat ? { seat: extraSeat, open: extraOpenVal } : null };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const sug = useMemo(() => spec.suggest?.(ctx, stepRng(s, 41)) ?? {}, [picks.join(), opt, open, s]);
+  const sug = useMemo(() => spec.suggest?.(ctx, stepRng(s, 41)) ?? {}, [picks.join(), opt, openVal, s]);
   // 说书人改过的信息（null = 用网页的建议）
   const [gSeats, setGSeats] = useState<number[] | null>(null);
   const [gRoles, setGRoles] = useState<RoleId[] | null>(null);
@@ -5317,14 +5341,21 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
   const num = gNum ?? sug.number ?? null;
   const yes = gYes ?? sug.yes ?? null;
   const dir = gDir ?? sug.dir ?? null;
-  const effects = (spec.effects?.(ctx) ?? []).map((e) => ({ ...e, on: fxSet[fxKey(e)] ?? e.on }));
+  const edited = gSeats !== null || gRoles !== null || gNum !== null || gYes !== null || gDir !== null;
+  const rawFx = spec.effects?.(ctx) ?? [];
+  // 最多一个：按局势推荐（善良领先就帮邪恶，邪恶领先就帮善良，差不多就都不）
+  const score = balance(s).score;
+  const oneLean = (e: HbEffect) => (isEvil(seatOf(s, e.seat)) ? 1 : -1);
+  const oneRec = !spec.oneEffect ? -1 : score >= 12 ? rawFx.findIndex((e) => oneLean(e) < 0) : score <= -12 ? rawFx.findIndex((e) => oneLean(e) > 0 && teamOf(seatOf(s, e.seat).role) !== 'demon') : -1;
+  const oneCur = oneSel ?? oneRec;
+  const effects = rawFx.map((e, i) => ({ ...e, on: spec.oneEffect ? i === oneCur : (fxSet[fxKey(e)] ?? e.on) }));
   const notify = spec.notify?.(ctx) ?? [];
   const giveN = spec.giveN ?? 1;
   const offer = spec.offer ?? 0;
   const offered = offer ? roles.slice(0, offer) : [];
   const pickN = pickSpec?.n ?? 0;
   const upTo = !!pickSpec?.upTo;
-  const usePhone = !spec.noWake && !upTo && !knock && !offer && (!!pickSpec || !!opts);
+  const usePhone = !spec.noWake && !upTo && !knock && !offer && !spec.extraKnock && (!!pickSpec || !!opts);
   const phone = usePhoneAsk(
     s,
     actor.n,
@@ -5338,6 +5369,7 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
     },
     (xs, a) => {
       if (a.skip) setSkip(true);
+      setUseAns(!a.skip);
       setPicks(xs);
       if (a.opts?.[0]) setOpt(a.opts[0]);
     },
@@ -5362,29 +5394,31 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
       : give.includes('yesno') && sug.yes !== undefined && yes !== null
         ? yes === sug.yes
         : undefined;
+  const used = skip ? false : (useAns ?? (picks.length || opt ? true : null));
+  const useOk = !spec.once || spec.noWake || used !== null;
   const pickOk = !pickSpec || upTo || picks.length === pickN;
   // 调香师：选一名玩家或一个角色，二选一
   const optOk = !opts && !offer ? true : !!opt || (upTo && picks.length > 0);
-  const knockOk = !knock || !picks.length || open !== null;
-  const pickReady = skip || !!spec.noWake || (pickOk && optOk && knockOk);
+  const knockOk = !knock || !picks.length || openVal !== null;
+  const extraOk = !spec.extraKnock || extraOn === false || (!!extraSeat && extraOpenVal !== null);
+  const pickReady = skip || !!spec.noWake || (pickOk && optOk && knockOk && extraOk);
   const giveReady = skip || !give.length || big.length > 0 || give.includes('text');
-  const ready = pickReady && giveReady;
+  const ready = useOk && pickReady && giveReady;
   const finish = () =>
     done({
       kind: 'hb',
       skip: skip || undefined,
       picks: skip ? [] : picks,
       opt: skip ? null : opt,
-      open: skip ? null : open,
+      open: skip ? null : openVal,
       info: !skip && big.length ? big.join('、') : undefined,
       truth: skip ? undefined : truth,
       roles: slot === 'trickortreat' && s.night === 1 ? roles : undefined,
+      extra: !skip && extraSeat && extraOpenVal !== null ? { seat: extraSeat, open: extraOpenVal } : null,
       effects: skip ? [] : effects,
     });
-  const disabled = [
-    ...(pickSpec && !pickSpec.self ? [actor.n] : []),
-    ...(pickSpec?.alive ? s.seats.filter((x) => !x.alive).map((x) => x.n) : []),
-  ];
+  const dead = s.seats.filter((x) => !x.alive).map((x) => x.n);
+  const disabled = [...(pickSpec && !pickSpec.self ? [actor.n] : []), ...(pickSpec?.alive ? dead : [])];
   const editRoles = (r: RoleId) => {
     const cur = [...roles];
     const i = cur.indexOf(r);
@@ -5397,32 +5431,71 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
   };
   const allRoles = scriptOf(s).roles;
   const offerPool = allRoles.filter((r) => teamOf(r) === 'townsfolk' || teamOf(r) === 'outsider');
-  const label = ready ? '完成，下一步' : '先把上面选完';
+  const onFx = skip ? [] : effects.filter((e) => e.on);
+  // 主按钮写清点了会发生什么
+  const label = !useOk
+    ? '先问他今晚用不用'
+    : !ready
+      ? '先把上面选完'
+      : skip
+        ? '他今晚不用，下一步'
+        : !rawFx.length
+          ? '完成，下一步'
+          : !onFx.length
+            ? '完成：什么都不发生'
+            : onFx.length <= 2
+              ? `完成：${onFx.map(fxShort).join('，')}`
+              : `完成：${onFx.length} 项变化（见上）`;
+  // 「这个角色怎么处理」里挑一句放上面：第一晚以后不挑讲第一晚的那句
+  const tip = ROLES[slot].tips.find((x) => s.night === 1 || !x.startsWith('第一晚')) ?? null;
 
   return (
     <>
       {spec.noWake ? <DoBox title="他不醒，你来决定" items={[spec.todo(s, actor)]} /> : phone.on ? phone.view : <DoBox items={[spec.todo(s, actor), sleep]} />}
+      {tip && <p className="dim">要点：{tip}</p>}
       {spec.once && !spec.noWake && (
-        <TwoChoice value={skip ? false : picks.length || opt ? true : null} onChange={(v) => setSkip(!v)} yes="今晚用能力" no="今晚不用" label="今晚用不用能力" />
+        <TwoChoice
+          value={used}
+          onChange={(v) => {
+            setSkip(!v);
+            setUseAns(v);
+          }}
+          yes="今晚用能力"
+          no="今晚不用"
+          label="今晚用不用能力"
+        />
       )}
       {spec.maySkip && <TwoChoice value={skip ? false : yes !== null ? true : null} onChange={(v) => setSkip(!v)} yes={spec.maySkip[0]} no={spec.maySkip[1]} label="这一步要不要做" />}
       {slot === 'tyrant' && <p className="dim">上一晚死了 {tyrantBan(s)} 个人：今晚不能正好选 {tyrantBan(s)} 个人。</p>}
       {!skip && offer > 0 && (
-        <div className="stack" style={{ gap: 6 }}>
-          <h3 style={{ margin: 0 }}>给她看的 {offer} 个能力（点角色加上或去掉）</h3>
-          <RoleGrid roles={offerPool} value={null} onPick={editRoles} why={(r) => (roles.includes(r) ? null : '没选')} />
-          <p className="dim">给她看：{offered.map(roleName).join('、') || '还没选'}</p>
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="sec">给他看的 {offer} 个能力</div>
+          {sug.note && <p className="dim">{sug.note}</p>}
+          {offered.length > 0 && (
+            <div className="recbox">
+              <span className="dim">{gRoles ? '你改成了' : '网页推荐'}</span>
+              <div className="answer">{offered.map(roleName).join('、')}</div>
+            </div>
+          )}
+          <details className="more" open={!offered.length || undefined}>
+            <summary>
+              <Icon name="chevronDown" size={18} /> 换成别的能力（点角色加上或去掉）
+            </summary>
+            <div style={{ marginTop: 8 }}>
+              <RoleGrid roles={offerPool} value={null} values={roles} onPick={editRoles} mark={(r) => (inPlay(s, r) ? '在场' : null)} />
+            </div>
+          </details>
           {offered.length > 0 && (
             <>
-              <h3 style={{ margin: 0 }}>她挑了哪个？</h3>
+              <div className="sec">他挑了哪个？</div>
               <RoleGrid roles={offered} value={opt as RoleId | null} onPick={(r) => setOpt(r)} />
             </>
           )}
         </div>
       )}
       {!skip && opts && !offer && (
-        <div className="stack" style={{ gap: 6 }}>
-          <h3 style={{ margin: 0 }}>他选了什么？</h3>
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="sec">他选了什么？</div>
           {opts.length > 2 ? (
             <RoleGrid roles={opts.map((o) => o.id as RoleId)} value={opt as RoleId | null} onPick={(r) => setOpt(opt === r ? null : r)} />
           ) : (
@@ -5431,10 +5504,16 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
         </div>
       )}
       {!skip && slot === 'codex' && (
-        <CodexCounter s={s} actor={actor} counts={counts} onChange={(c) => {
-          setCounts(c);
-          setPicks(Object.keys(c).map(Number).filter((n) => c[n] > 0));
-        }} />
+        <CodexCounter
+          s={s}
+          actor={actor}
+          counts={counts}
+          onChange={(c) => {
+            setCounts(c);
+            setPicks(Object.keys(c).map(Number).filter((n) => c[n] > 0));
+            if (Object.keys(c).length) setUseAns(true);
+          }}
+        />
       )}
       {!skip && pickSpec && slot !== 'codex' && (
         <SeatPicker
@@ -5448,62 +5527,115 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
       )}
       {!skip && knock && picks.length > 0 && (
         <Reveal key={picks.join()}>
-          {knocked !== undefined ? (
-            <p className="dim">
-              {seatName(picks[0])} 今晚已经被敲过门，他{knocked ? '开了门' : '拒绝开门'}：同一晚只问一次，不用再叫醒他，照这个回答处理。
-            </p>
-          ) : (
-            <DoBox title="敲门" items={[wake(picks[0]), '告诉他：有人来敲你的门。问他开不开门（点头开，摇头不开）。', sleep]} />
-          )}
-          <TwoChoice value={open} onChange={setOpen} yes="开门" no="拒绝开门" label="开不开门" />
+          <KnockBlock seat={picks[0]} prior={knocked} open={open} onOpen={setOpen} />
         </Reveal>
       )}
-      {!skip && sug.note && <p className="dim">{sug.note}</p>}
-      {!skip && give.length > 0 && (
-        <div className="stack" style={{ gap: 6 }}>
-          <h3 style={{ margin: 0 }}>告诉他{bad ? '（他醉酒/中毒：可以给假的）' : ''}</h3>
-          {give.includes('seats') && <SeatPicker s={s} selected={seats} max={giveN} onChange={setGSeats} label="指给他看的人" />}
-          {give.includes('dir') && <TwoChoice value={dir === null ? null : dir === 'left'} onChange={(v) => setGDir(v ? 'left' : 'right')} yes="左边" no="右边" label="方向" />}
-          {give.includes('roles') && (
-            <>
-              <RoleGrid roles={allRoles} value={null} onPick={editRoles} why={(r) => (roles.includes(r) ? null : '没选')} />
-              <p className="dim">
-                给他看：{roles.map(roleName).join('、') || '还没选'}（点角色加上或去掉，最多 {giveN} 个）
-              </p>
-            </>
+      {!skip && spec.extraKnock && (
+        <div className="stack split-top" style={{ gap: 8 }}>
+          <div className="sec">{spec.extraKnock[0]}</div>
+          <TwoChoice
+            value={extraOn}
+            onChange={(v) => {
+              setExtraOn(v);
+              if (!v) {
+                setExtraPick([]);
+                setExtraOpen(null);
+              }
+            }}
+            yes={spec.extraKnock[1]}
+            no={spec.extraKnock[2]}
+            label={spec.extraKnock[0]}
+          />
+          {extraOn && <SeatPicker s={s} selected={extraPick} max={1} onChange={(v) => { setExtraPick(v); setExtraOpen(null); }} disabled={[actor.n, ...dead]} label={spec.extraKnock[3]} />}
+          {extraSeat && (
+            <Reveal key={extraSeat}>
+              <KnockBlock seat={extraSeat} prior={extraKnocked} open={extraOpen} onOpen={setExtraOpen} />
+            </Reveal>
           )}
-          {give.includes('number') && (
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              {Array.from({ length: Math.min(8, s.count + 1) }, (_, k) => (
-                <button key={k} className={`btn btn-sm ${num === k ? 'btn-primary' : 'btn-outline'}`} onClick={() => setGNum(k)}>
-                  {k}
-                </button>
-              ))}
-            </div>
-          )}
-          {give.includes('yesno') && <TwoChoice value={yes} onChange={setGYes} yes="是（点头）" no="否（摇头）" label="是或否" />}
-          {give.includes('text') && <input className="input" value={gText} placeholder="你小声告诉他的词（记进本局记录）" onChange={(e) => setGText(e.target.value)} />}
         </div>
       )}
-      {!skip && effects.length > 0 && (
-        <div className="stack" style={{ gap: 6 }}>
-          <h3 style={{ margin: 0 }}>会发生什么（可以改）</h3>
-          {effects.map((e) => (
-            <label key={fxKey(e)} className="row" style={{ gap: 8 }}>
-              <input
-                type="checkbox"
-                checked={e.on}
-                onChange={(ev) => {
-                  const next = { ...fxSet, [fxKey(e)]: ev.target.checked };
-                  // 煞星：最多只能勾一个
-                  if (spec.oneEffect && ev.target.checked) for (const o of effects) if (fxKey(o) !== fxKey(e)) next[fxKey(o)] = false;
-                  setFxSet(next);
-                }}
-              />
-              <span>{e.label}</span>
-            </label>
-          ))}
-          {spec.oneEffect && <p className="dim">最多只能勾一个。</p>}
+      {!skip && !offer && sug.note && !(give.length && big.length) && <p className="dim">{sug.note}</p>}
+      {!skip && give.length > 0 && (
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="sec">告诉他{bad ? '（他醉酒/中毒：可以给假的）' : ''}</div>
+          {big.length > 0 && (
+            <div className="recbox">
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <span className="dim">{edited ? '你改成了' : '网页推荐'}</span>
+                {truth !== undefined && <LeanTag lean={truth ? 1 : -1} />}
+              </div>
+              <div className="answer">{big.join('、')}</div>
+              {sug.note && <div className="why">{sug.note}</div>}
+            </div>
+          )}
+          {give.includes('text') && <input className="input" value={gText} placeholder="你小声告诉他的词（记进本局记录）" onChange={(e) => setGText(e.target.value)} />}
+          {give.some((x) => x !== 'text') && (
+            <details className="more" open={!big.length || undefined}>
+              <summary>
+                <Icon name="chevronDown" size={18} /> {big.length ? '换一种给法' : '你来定给什么'}
+              </summary>
+              <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+                {give.includes('seats') && <SeatPicker s={s} selected={seats} max={giveN} onChange={setGSeats} label="指给他看的人" />}
+                {give.includes('dir') && <TwoChoice value={dir === null ? null : dir === 'left'} onChange={(v) => setGDir(v ? 'left' : 'right')} yes="左边" no="右边" label="方向" />}
+                {give.includes('roles') && (
+                  <>
+                    <div className="dim">点角色加上或去掉（最多 {giveN} 个；标"在场"的是这局有的）</div>
+                    <RoleGrid roles={allRoles} value={null} values={roles} onPick={editRoles} mark={(r) => (inPlay(s, r) ? '在场' : null)} />
+                  </>
+                )}
+                {give.includes('number') && (
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    {Array.from({ length: Math.min(8, s.count + 1) }, (_, k) => (
+                      <button key={k} className={`btn btn-sm ${num === k ? 'btn-primary' : 'btn-outline'}`} aria-pressed={num === k} onClick={() => setGNum(k)}>
+                        {k}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {give.includes('yesno') && <TwoChoice value={yes} onChange={setGYes} yes="是（点头）" no="否（摇头）" label="是或否" />}
+              </div>
+            </details>
+          )}
+        </div>
+      )}
+      {!skip && rawFx.length > 0 && spec.oneEffect && (
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="sec">会发生什么（最多一个，可以都不选）</div>
+          <div className="choices" role="radiogroup" aria-label="会发生什么">
+            {[...rawFx.map((e, i) => ({ i, lab: e.label, lean: oneLean(e), why: `${seatName(e.seat)} 是${isEvil(seatOf(s, e.seat)) ? '邪恶' : '善良'}玩家：他死${oneLean(e) > 0 ? '帮善良' : '帮邪恶'}。` })), { i: -1, lab: '都不：没人死', lean: 0, why: '局势差不多时，不动最稳。' }].map((c) => (
+              <button key={c.i} role="radio" aria-checked={oneCur === c.i} className={`choice${oneCur === c.i ? ' sel' : ''}`} onClick={() => setOneSel(c.i)}>
+                <div className="top">
+                  <span className="lab">{c.lab}</span>
+                  <span className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                    {c.i === oneRec && <span className="tag tag-rec">推荐</span>}
+                    <LeanTag lean={c.lean} />
+                  </span>
+                </div>
+                <span className="why">{c.why}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!skip && rawFx.length > 0 && !spec.oneEffect && (
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="sec">会发生什么（网页按规则勾好了，可以改）</div>
+          <div className="fx-list">
+            {effects.map((e) => (
+              <button
+                key={fxKey(e)}
+                role="checkbox"
+                aria-checked={e.on}
+                className={`fx-row ${fxTone(e)}${e.on ? ' on' : ''}`}
+                onClick={() => setFxSet({ ...fxSet, [fxKey(e)]: !e.on })}
+              >
+                <span className="box" aria-hidden>
+                  {e.on ? '✓' : ''}
+                </span>
+                <span>{e.label}</span>
+              </button>
+            ))}
+          </div>
           {bad && <p className="dim">他醉酒/中毒：默认不生效，你可以自己决定。</p>}
           {effects.some((e) => e.what === 'demonKill' && e.on) && (
             <p className="dim">
@@ -5516,14 +5648,19 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
         </div>
       )}
       {!skip && notify.length > 0 && !send.on && (
-        <DoBox
-          title="还要叫醒"
-          items={notify.map((x) => (
-            <>
-              {wake(x.seat)} 点「给 {seatName(x.seat)} 看」：{x.title} {x.big.join('、')}。
-            </>
+        <div className="stack split-top" style={{ gap: 8 }}>
+          <DoBox
+            title="还要叫醒"
+            items={notify.map((x) => (
+              <>
+                {wake(x.seat)}点「给 {seatName(x.seat)} 看」，然后{sleep}
+              </>
+            ))}
+          />
+          {notify.map((x) => (
+            <SayBox key={x.seat} title={`对 ${seatName(x.seat)} 小声说`} lines={[`${x.title}：${x.big.join('、')}。`]} />
           ))}
-        />
+        </div>
       )}
       <Tips role={slot} drunk={actor.role === 'drunk'} />
       <StepBar phone={send.on || phone.on} send={send} wait={phone.wait} ready={ready} label={label} onDone={finish}>
@@ -5534,37 +5671,91 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
   );
 }
 
+/** 主按钮上的一句话 */
+function fxShort(e: HbEffect) {
+  const w = seatName(e.seat);
+  switch (e.what) {
+    case 'kill':
+    case 'demonKill':
+      return `${w}死`;
+    case 'poison':
+      return `${w}中毒`;
+    case 'drunk':
+      return `${w}醉酒`;
+    case 'evil':
+      return `${w}变邪恶`;
+    case 'gain':
+      return `${w}获得【${e.role ? roleName(e.role) : '能力'}】`;
+  }
+}
+const fxTone = (e: HbEffect) => (e.what === 'kill' || e.what === 'demonKill' || e.what === 'evil' ? 'kill' : e.what === 'poison' || e.what === 'drunk' ? 'poison' : '');
+
+/** 敲门：叫醒被敲的人问开不开门；同一晚已经问过就沿用，不能改 */
+function KnockBlock({ seat, prior, open, onOpen }: { seat: number; prior: boolean | undefined; open: boolean | null; onOpen: (v: boolean) => void }) {
+  if (prior !== undefined)
+    return (
+      <div className="recbox">
+        <span className="dim">{seatName(seat)} 今晚已经被敲过门（同一晚只问一次）</span>
+        <div className="answer">{prior ? '他开了门' : '他拒绝开门'}</div>
+        <div className="why">不用再叫醒他，照第一次的回答处理。</div>
+      </div>
+    );
+  return (
+    <div className="stack split-top" style={{ gap: 8 }}>
+      <DoBox title={`敲 ${seatName(seat)} 的门`} items={[wake(seat), '点头是开门，摇头是不开。', sleep]} />
+      <SayBox title="对他小声说" lines={['有人来敲你的门。你开门吗？']} />
+      <TwoChoice value={open} onChange={onOpen} yes="开门" no="拒绝开门" label="开不开门" />
+    </div>
+  );
+}
+
 /** 代号X：他一共能点"今晚是第几夜"那么多次，可以重复点同一个人 */
 function CodexCounter({ s, actor, counts, onChange }: { s: GameState; actor: Seat; counts: Record<number, number>; onChange: (c: Record<number, number>) => void }) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const left = s.night - total;
+  const picked = circleOrder(s).filter((n) => (counts[n] ?? 0) > 0);
+  const minus = (n: number) => {
+    const c = { ...counts, [n]: (counts[n] ?? 0) - 1 };
+    if (c[n] <= 0) delete c[n];
+    onChange(c);
+  };
   return (
-    <div className="stack" style={{ gap: 6 }}>
-      <h3 style={{ margin: 0 }}>
-        他点了谁？还能点 {left} 次（共 {s.night} 次）
-      </h3>
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="sec">
+        他点了谁？还能点 <b>{left}</b> 次（共 {s.night} 次）
+      </div>
       <p className="dim">他每指一次，你就点一下那个座位；同一个人可以点好几次。</p>
-      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-        {circleOrder(s).map((n) => {
-          const c = counts[n] ?? 0;
+      <div className="seat-grid">
+        {s.seats.filter((x) => !x.left).map((x) => {
+          const c = counts[x.n] ?? 0;
           return (
             <button
-              key={n}
-              className={`btn btn-sm ${c ? 'btn-primary' : 'btn-outline'}`}
-              disabled={!left || n === actor.n}
-              aria-label={`${seatName(n)}，已点 ${c} 次`}
-              onClick={() => onChange({ ...counts, [n]: c + 1 })}
+              key={x.n}
+              className={`seat-btn${c ? ' sel' : ''}${x.alive ? '' : ' dead'}${isEvil(x) ? ' evil-r' : ''}`}
+              disabled={x.n === actor.n || (!left && !c)}
+              aria-pressed={c > 0}
+              aria-label={`${seatName(x.n)} ${roleName(x.role)}，已点 ${c} 次`}
+              onClick={() => left && onChange({ ...counts, [x.n]: c + 1 })}
             >
-              {seatName(n)}
-              {c ? ` ×${c}` : ''}
+              {c > 0 && <span className="ord cnt">×{c}</span>}
+              <span className="num">{seatName(x.n).replace('号', '')}</span>
+              <span className="nm">{ROLES[x.role].short}</span>
             </button>
           );
         })}
       </div>
-      {total > 0 && (
-        <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange({})}>
-          清空重点
-        </button>
+      {picked.length > 0 && (
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="dim">点错了：</span>
+          {picked.map((n) => (
+            <button key={n} className="btn btn-outline btn-sm" onClick={() => minus(n)}>
+              {seatName(n)} −1
+            </button>
+          ))}
+          <button className="btn btn-ghost btn-sm" onClick={() => onChange({})}>
+            全部清空，重新点
+          </button>
+        </div>
       )}
     </div>
   );

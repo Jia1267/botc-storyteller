@@ -353,8 +353,11 @@ export function kill(s: GameState, n: number, when: 'night' | 'day', cause: stri
     s.zombuulFake = true;
     addLog(s, when, `僵怖（${seatName(n)}）第一次死亡：看起来死了，其实还活着`);
   } else if (fake) s.zombuulFake = false;
+  // 游歌者死了：他弄醉的人清醒（drunkActive 自动算），这里记一笔
+  const bardFreed = st.role === 'bard' ? s.tempDrunk.filter((d) => d.why === '游歌者' && drunkActive(s, d)).map((d) => d.seat) : [];
   st.alive = false;
   st.death = { night: s.night, when, cause, sick: malfunction(s, n) };
+  if (bardFreed.length && !s.seats.some((y) => y.alive && y.role === 'bard')) addLog(s, when, `游歌者（${seatName(n)}）死了：${bardFreed.map(seatName).join('、')} 恢复清醒`);
   if (when === 'night' && s.ns && !s.ns.deaths.includes(n)) s.ns.deaths.push(n);
   // 痢蛭的宿主死了：痢蛭跟着死
   if (s.lleechHost === n) {

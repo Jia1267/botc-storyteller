@@ -503,7 +503,7 @@ export function seatMarks(s: GameState, n: number): Mark[] {
   if (s.butlerMaster === n && s.seats.some((y) => y.role === 'butler' && y.alive)) out.push({ key: 'master', short: '主', text: '管家的主人' });
   if (s.redHerring === n && s.seats.some((y) => y.role === 'fortuneteller')) out.push({ key: 'rh', short: '扰', text: '占卜师的干扰项' });
   if (x.used) out.push({ key: 'used', short: '用', text: '一次性能力已用' });
-  if (x.role !== x.startRole) out.push({ key: 'became', short: '变', text: `原本是【${roleName(x.startRole)}】`, cls: 'm-evil' });
+  if (x.role !== x.startRole) out.push({ key: 'became', short: '换', text: `角色换过：原本是【${roleName(x.startRole)}】` });
   return out;
 }
 

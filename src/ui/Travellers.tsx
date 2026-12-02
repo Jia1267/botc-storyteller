@@ -52,7 +52,7 @@ export function AddTravellerSheet({ g, onClose }: { g: Game; onClose: () => void
         <div className="dim">1. 他当哪个旅行者？（让他自己选）</div>
         <div className="role-grid compact">
           {TRAVELLER_ROLES.map((r) => (
-            <button key={r} className="role-chip" style={role === r ? { boxShadow: '0 0 0 2px var(--gold) inset' } : undefined} onClick={() => setRole(r)}>
+            <button key={r} className={`role-chip${role === r ? ' sel' : ''}`} aria-pressed={role === r} onClick={() => setRole(r)}>
               {roleName(r)}
             </button>
           ))}

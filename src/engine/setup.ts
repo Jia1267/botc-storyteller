@@ -311,6 +311,11 @@ export function setupReasons(roles: RoleId[]): string[] {
   if (has('pithag')) out.push('有麻脸巫婆：每晚给人换角色，可能造出新恶魔');
   if (has('witch')) out.push('有女巫：被诅咒的人提名就会死');
   if (has('mathematician')) out.push('有数学家：每晚知道有几个能力没正常生效，中毒醉酒容易被发现，偏善良');
+  // 会改人数的角色（[外来者 +1] 这类）：写出来，免得和上一页的人数表对不上
+  for (const r of [...new Set(roles)]) {
+    const m = /\[([^\]]*(外来者|镇民|爪牙)[^\]]*)\]/.exec(ROLES[r].ability);
+    if (m && !out.some((l) => l.includes(roleName(r)))) out.push(`${roleName(r)}：${m[1]}（所以人数和标准配置不一样）`);
+  }
   for (const j of jinxesIn(roles))
     if (!j.handled) out.push(`${jinxLabel(j)} 相克，网页没做这条规则：${j.text}建议换掉其中一个，或者你自己处理。`);
   const f4 = roles.filter((r) => F4.includes(r)).length;

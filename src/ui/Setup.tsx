@@ -42,6 +42,9 @@ function ScriptStep({ g }: { g: Game }) {
           <p className="sub">一步一屏带你主持一整局</p>
         </div>
         <h2 style={{ fontSize: 22 }}>玩哪个剧本？</h2>
+        <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => document.getElementById('community')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          <Icon name="chevronDown" size={18} /> 跳到中文社区剧本（{SCRIPT_LIST.filter((sc) => sc.community).length} 个）
+        </button>
         <div className="choices">
           {SCRIPT_LIST.filter((sc) => !sc.community).map((sc) => (
             <div key={sc.id} className="stack" style={{ gap: 4 }}>
@@ -65,7 +68,7 @@ function ScriptStep({ g }: { g: Game }) {
             </div>
           ))}
         </div>
-        <h2 style={{ fontSize: 22, marginTop: 8 }}>中文社区剧本</h2>
+        <h2 id="community" style={{ fontSize: 22, marginTop: 8, scrollMarginTop: 72 }}>中文社区剧本</h2>
         <p className="dim">玩家圈子里流行的板子，带了不少原创角色。目前只能真人说书人带（AI 说书人还不支持）；原创角色的处理写在每一步的「这个角色怎么处理」里。</p>
         <div className="choices">
           {SCRIPT_LIST.filter((sc) => sc.community).map((sc) => (
@@ -279,7 +282,7 @@ function FabledCard({ g }: { g: Game }) {
           <span className="dim">指定一个善良角色：{s.stormRole ? `【${roleName(s.stormRole)}】` : '还没选'}</span>
           <div className="role-grid compact">
             {scriptOf(s).roles.filter((r) => ['townsfolk', 'outsider'].includes(ROLES[r].team)).map((r) => (
-              <button key={r} className="role-chip" style={s.stormRole === r ? { boxShadow: '0 0 0 2px var(--gold) inset' } : undefined} onClick={() => g.commit((st) => (st.stormRole = r))}>
+              <button key={r} className={`role-chip${s.stormRole === r ? ' sel' : ''}`} aria-pressed={s.stormRole === r} onClick={() => g.commit((st) => (st.stormRole = r))}>
                 {roleName(r)}
               </button>
             ))}
