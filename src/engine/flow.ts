@@ -524,6 +524,7 @@ function applyHb(s: GameState, r: HbId, actor: Seat, p: HbPayload) {
     return;
   }
   if (spec?.once) actor.used = true;
+  if (p.open !== null && p.picks[0] && s.ns) s.ns.knocks = { ...s.ns.knocks, [p.picks[0]]: p.open };
   if (r === 'ronin' && p.picks[0] && !malfunction(s, actor.n)) s.hb.ronin = { seat: p.picks[0], night: s.night, actor: actor.n };
   if (r === 'trickortreat' && s.night === 1 && p.roles) {
     const tf = p.roles.find((x) => teamOf(x) === 'townsfolk');

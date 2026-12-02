@@ -56,6 +56,8 @@ export interface HbCtx {
   opt: string | null;
   /** 被敲门的人开门了吗 */
   open: boolean | null;
+  /** 代号X：每个人被点了几次 */
+  counts?: Record<number, number>;
   /** 他能力失灵（醉酒、中毒） */
   bad: boolean;
 }
@@ -85,6 +87,8 @@ export interface HbNight {
   when?: (s: GameState, x: Seat) => boolean;
   /** 他不醒，由说书人自己决定（煞星、酒托） */
   noWake?: boolean;
+  /** 效果最多只能勾一个（煞星） */
+  oneEffect?: boolean;
   /** 整局一次：可以"今晚不用" */
   once?: boolean;
   /** 这一步可能不用做：两个按钮的字（[做, 不做]） */
@@ -297,10 +301,10 @@ export const HB_NIGHT: Partial<Record<HbId, HbNight>> = {
     todo: (_s, x) => `${wake(x)}，告诉他：你现在是邪恶的，恶魔是谁；再给他看他获得的爪牙能力。`,
   },
   shaxing: {
-    other: true, noWake: true,
+    other: true, noWake: true, oneEffect: true,
     when: (s, x) => diedJustNow(s, x) && notDone(s, 'shaxing', x.n),
     effects: (c) => bothSides(c.s, c.actor.n, (x) => x.alive).map((n) => killFx(n, false)),
-    todo: (_s, x) => `煞星（${seatName(x.n)}）死了，他不醒：你决定要不要让他左右最近的一个活人死亡（最多一个）。`,
+    todo: (_s, x) => `煞星（${seatName(x.n)}）死了，他不醒：你决定要不要让他左右最近的一个活人死亡（最多一个，也可以都不勾）。`,
   },
   trickortreat: {
     first: true, other: true,
@@ -332,8 +336,11 @@ export const HB_NIGHT: Partial<Record<HbId, HbNight>> = {
   codex: {
     first: true, other: true, once: true,
     pick: (s) => ({ n: s.night, upTo: true }),
-    effects: (c) => [...c.picks.map((n) => poisonFx(n, !c.bad)), ...c.picks.map((n) => ({ ...killFx(n, false), label: `${seatName(n)} 被点了不止一次：死亡` }))],
-    todo: (s, x) => `${wake(x)}，问他今晚要不要用能力（整局一次）。要用就让他点人，一共点 ${s.night} 次（可以重复点同一个人）。`,
+    effects: (c) => [
+      ...c.picks.map((n) => poisonFx(n, !c.bad)),
+      ...c.picks.filter((n) => (c.counts?.[n] ?? 0) >= 2).map((n) => ({ ...killFx(n, !c.bad), label: `${seatName(n)} 被点了 ${c.counts![n]} 次：死亡` })),
+    ],
+    todo: (s, x) => `${wake(x)}，问他今晚要不要用能力（整局一次）。要用就让他点人，一共点 ${s.night} 次（可以重复点同一个人），他每点一次你在下面点一下那个座位。`,
   },
   guodiao: {
     first: true, other: true,
@@ -480,7 +487,7 @@ export const HB_DAY: Partial<Record<HbId, HbDay>> = {
   silversmith: {
     label: (_s, x) => `银匠（${seatName(x.n)}）：最后一个白天`,
     pick: { n: 1, alive: true },
-    note: () => '你觉得这是最后一个白天时，在处决前让他选一名活着的玩家：那人立即被处决（记一次提名，按处决处理）。这里只记进本局记录。',
+    note: (s, x) => `你觉得这是最后一个白天时，在处决前让他选一名活着的玩家：那人立即被处决，今天就结束了。${malfunction(s, x.n) ? '他现在能力无效：不该处决，点「算了」。' : ''}`,
   },
   bloodymary: {
     label: (_s, x) => `血腥玛丽（${seatName(x.n)}）高喊"血腥玛丽！"`,
@@ -520,7 +527,7 @@ export function hbDayUse(s: GameState, r: HbId, n: number, a: { seats: number[];
       log(`${who}今天的新闻：${a.text || '（没记）'}`);
       break;
     case 'silversmith':
-      log(`${who}在最后一个白天选了 ${a.seats.map(seatName).join('、') || '（没选）'}：立即处决`);
+      log(`${who}在最后一个白天选了 ${a.seats.map(seatName).join('、') || '（没选）'}`);
       break;
     case 'bloodymary': {
       x.used = true;

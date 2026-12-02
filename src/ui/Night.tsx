@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { ROLES, TEAM_NAME, isPuppet, roleName, type RoleId } from '../engine/roles';
 import { balance, recommend } from '../engine/balance';
 import {
-  aliveNeighbors, believedRole, circleOrder, demonSeat, diedOnDay, seatOf, isDemonSeat, isEvil, isPoisoned, lilMonsta, malfunction, mustLie, scriptOf, seatLabel, seatName,
+  aliveNeighbors, believedRole, drunkActive, circleOrder, demonSeat, diedOnDay, seatOf, isDemonSeat, isEvil, isPoisoned, lilMonsta, malfunction, mustLie, scriptOf, seatLabel, seatName,
   teamOf, townsfolkNeighbors,
 } from '../engine/core';
 import {
@@ -149,7 +149,7 @@ function ActorLine({ s, actor, slot }: { s: GameState; actor: Seat; slot: SlotId
   if (s.sweetheartDrunk === actor.n) flags.push(<span key="sw" className="chip chip-warn">被心上人弄醉：能力无效，可以给假信息</span>);
   if (s.philoDrunk === actor.n && malfunction(s, actor.n) && !isPoisoned(s, actor.n))
     flags.push(<span key="ph" className="chip chip-warn">哲学家拿了他的能力，他醉酒：能力无效，可以给假信息</span>);
-  const td = s.tempDrunk.find((d) => d.seat === actor.n && d.from <= s.night && s.night <= d.to);
+  const td = s.tempDrunk.find((d) => d.seat === actor.n && drunkActive(s, d));
   if (td) flags.push(<span key="td" className="chip chip-warn">醉酒（{drunkWhy(td.why)}）：能力无效，可以给假信息</span>);
   if (isPoisoned(s, actor.n)) flags.push(<span key="p" className="chip chip-poison">中毒：能力无效，可以给假信息</span>);
   if (mustLie(s, slot as RoleId) && ROLES[slot as RoleId]) flags.push(<span key="v" className="chip chip-evil">涡流在场：只能给假信息</span>);
@@ -5290,11 +5290,18 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
   const [picks, setPicks] = useState<number[]>([]);
   const [opt, setOpt] = useState<string | null>(null);
   const [open, setOpen] = useState<boolean | null>(null);
+  // 代号X：每个人被点了几次
+  const [counts, setCounts] = useState<Record<number, number>>({});
   const pickSpec = spec.pick?.(s, actor) ?? null;
   const opts = spec.opts?.(s, actor) ?? null;
   const give = spec.give?.(s) ?? [];
   const knock = !!spec.knock?.(s);
-  const ctx = { s, actor, picks, opt, open, bad };
+  // 同一晚被敲过门的人只问一次：沿用他第一次的回答
+  const knocked = knock && picks[0] ? s.ns?.knocks?.[picks[0]] : undefined;
+  useEffect(() => {
+    if (knocked !== undefined) setOpen(knocked);
+  }, [knocked]);
+  const ctx = { s, actor, picks, opt, open, bad, counts };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sug = useMemo(() => spec.suggest?.(ctx, stepRng(s, 41)) ?? {}, [picks.join(), opt, open, s]);
   // 说书人改过的信息（null = 用网页的建议）
@@ -5423,19 +5430,31 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
           )}
         </div>
       )}
-      {!skip && pickSpec && (
+      {!skip && slot === 'codex' && (
+        <CodexCounter s={s} actor={actor} counts={counts} onChange={(c) => {
+          setCounts(c);
+          setPicks(Object.keys(c).map(Number).filter((n) => c[n] > 0));
+        }} />
+      )}
+      {!skip && pickSpec && slot !== 'codex' && (
         <SeatPicker
           s={s}
           selected={picks}
           max={pickN}
           onChange={setPicks}
           disabled={disabled}
-          label={`${phone.on ? '他选了谁' : '他指了谁'}？${upTo ? `（最多 ${pickN} 个${slot === 'codex' ? '；被点了不止一次的人在下面勾"死亡"' : ''}）` : pickN > 1 ? `（${pickN} 个）` : ''}`}
+          label={`${phone.on ? '他选了谁' : '他指了谁'}？${upTo ? `（最多 ${pickN} 个）` : pickN > 1 ? `（${pickN} 个）` : ''}`}
         />
       )}
       {!skip && knock && picks.length > 0 && (
         <Reveal key={picks.join()}>
-          <DoBox title="敲门" items={[wake(picks[0]), '告诉他：有人来敲你的门。问他开不开门（点头开，摇头不开）。', sleep]} />
+          {knocked !== undefined ? (
+            <p className="dim">
+              {seatName(picks[0])} 今晚已经被敲过门，他{knocked ? '开了门' : '拒绝开门'}：同一晚只问一次，不用再叫醒他，照这个回答处理。
+            </p>
+          ) : (
+            <DoBox title="敲门" items={[wake(picks[0]), '告诉他：有人来敲你的门。问他开不开门（点头开，摇头不开）。', sleep]} />
+          )}
           <TwoChoice value={open} onChange={setOpen} yes="开门" no="拒绝开门" label="开不开门" />
         </Reveal>
       )}
@@ -5471,10 +5490,20 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
           <h3 style={{ margin: 0 }}>会发生什么（可以改）</h3>
           {effects.map((e) => (
             <label key={fxKey(e)} className="row" style={{ gap: 8 }}>
-              <input type="checkbox" checked={e.on} onChange={(ev) => setFxSet({ ...fxSet, [fxKey(e)]: ev.target.checked })} />
+              <input
+                type="checkbox"
+                checked={e.on}
+                onChange={(ev) => {
+                  const next = { ...fxSet, [fxKey(e)]: ev.target.checked };
+                  // 煞星：最多只能勾一个
+                  if (spec.oneEffect && ev.target.checked) for (const o of effects) if (fxKey(o) !== fxKey(e)) next[fxKey(o)] = false;
+                  setFxSet(next);
+                }}
+              />
               <span>{e.label}</span>
             </label>
           ))}
+          {spec.oneEffect && <p className="dim">最多只能勾一个。</p>}
           {bad && <p className="dim">他醉酒/中毒：默认不生效，你可以自己决定。</p>}
           {effects.some((e) => e.what === 'demonKill' && e.on) && (
             <p className="dim">
@@ -5502,5 +5531,41 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
         {!skip && notify.map((x) => <CardButton key={x.seat} label={`给 ${seatName(x.seat)} 看`} onClick={() => ui.showCard({ title: x.title, big: x.big })} />)}
       </StepBar>
     </>
+  );
+}
+
+/** 代号X：他一共能点"今晚是第几夜"那么多次，可以重复点同一个人 */
+function CodexCounter({ s, actor, counts, onChange }: { s: GameState; actor: Seat; counts: Record<number, number>; onChange: (c: Record<number, number>) => void }) {
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const left = s.night - total;
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <h3 style={{ margin: 0 }}>
+        他点了谁？还能点 {left} 次（共 {s.night} 次）
+      </h3>
+      <p className="dim">他每指一次，你就点一下那个座位；同一个人可以点好几次。</p>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        {circleOrder(s).map((n) => {
+          const c = counts[n] ?? 0;
+          return (
+            <button
+              key={n}
+              className={`btn btn-sm ${c ? 'btn-primary' : 'btn-outline'}`}
+              disabled={!left || n === actor.n}
+              aria-label={`${seatName(n)}，已点 ${c} 次`}
+              onClick={() => onChange({ ...counts, [n]: c + 1 })}
+            >
+              {seatName(n)}
+              {c ? ` ×${c}` : ''}
+            </button>
+          );
+        })}
+      </div>
+      {total > 0 && (
+        <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange({})}>
+          清空重点
+        </button>
+      )}
+    </div>
   );
 }

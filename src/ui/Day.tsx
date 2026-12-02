@@ -2015,11 +2015,15 @@ function HbDaySheet({ g, r, onClose }: { g: Game; r: HbId; onClose: () => void }
           className="btn btn-primary btn-block"
           disabled={!ready}
           onClick={() => {
-            g.commit((st) => hbDayUse(st, r, x.n, { seats, role, text: text.trim() }, (line) => addLog(st, 'day', line)));
+            g.commit((st) => {
+              hbDayUse(st, r, x.n, { seats, role, text: text.trim() }, (line) => addLog(st, 'day', line));
+              // 银匠：他选的人立即被处决（他能力失灵时由你决定，不点就算了）
+              if (r === 'silversmith' && seats[0]) execute(st, seats[0], '被银匠选中，立即处决');
+            });
             onClose();
           }}
         >
-          {ready ? '记下来' : '先选完'}
+          {!ready ? '先选完' : r === 'silversmith' ? `处决 ${seatName(seats[0])}` : '记下来'}
         </button>
         <button className="btn btn-outline btn-block" onClick={onClose}>
           算了

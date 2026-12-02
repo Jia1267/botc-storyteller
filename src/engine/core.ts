@@ -90,6 +90,32 @@ export function isPoisoned(s: GameState, n: number): boolean {
   return false;
 }
 
+/** 今天（到黄昏）被蛊雕选中的人：中毒，并且被当作邪恶的蛊雕 */
+export const guodiaoMarked = (s: GameState, n: number) => !!s.hb?.poison.some((p) => p.seat === n && p.why === '蛊雕' && p.from <= s.night && s.night <= p.to);
+
+/**
+ * 说书人可以把他当作邪恶的善良玩家（规则允许的误导）：陌客、要糖小孩、今天被蛊雕选中的人。
+ * 被当作哪个邪恶角色：要糖小孩是他开局得知的那个，蛊雕选中的人是蛊雕，陌客由说书人挑（返回 null）。
+ */
+export function lookEvil(s: GameState, x: Seat): { as: RoleId | null; who: string } | null {
+  if (x.traveller || isEvil(x)) return null;
+  if (x.role === 'recluse') return { as: null, who: '陌客' };
+  if (x.role === 'trickortreat') return { as: s.hb?.trick?.evil ?? null, who: '要糖小孩' };
+  if (guodiaoMarked(s, x.n)) return { as: 'guodiao', who: '被蛊雕选中的人' };
+  return null;
+}
+
+/** 他可以被当作恶魔（陌客；要糖小孩得知的是恶魔角色时） */
+export const lookDemon = (s: GameState, x: Seat) => {
+  const l = lookEvil(s, x);
+  return !!l && (l.as === null || teamOf(l.as) === 'demon');
+};
+/** 他可以被当作爪牙 */
+export const lookMinion = (s: GameState, x: Seat) => {
+  const l = lookEvil(s, x);
+  return !!l && (l.as === null || teamOf(l.as) === 'minion');
+};
+
 /** 左右两边各自最近的镇民（死人也算，中间的外来者、爪牙、旅行者跳过）：诺-达鲺、亡骨魔 */
 export function townsfolkNeighbors(s: GameState, n: number): number[] {
   const order = circleOrder(s);
@@ -128,7 +154,10 @@ export const boneRegained = (s: GameState, n: number) => s.boneRegain?.seat === 
 export const abilityAlive = (s: GameState, x: Seat) => x.alive || keepsAbility(s, x.n) || boneRegained(s, x.n);
 
 /** 醉酒到黄昏（水手、旅店老板、侍臣、吟游诗人、莽夫） */
-export const tempDrunk = (s: GameState, n: number) => s.tempDrunk.some((d) => d.seat === n && d.from <= s.night && s.night <= d.to);
+/** 这条"醉酒到黄昏"现在还有效（游歌者弄醉的：游歌者死了就清醒） */
+export const drunkActive = (s: GameState, d: GameState['tempDrunk'][number]) =>
+  d.from <= s.night && s.night <= d.to && (d.why !== '游歌者' || s.seats.some((x) => x.alive && x.role === 'bard'));
+export const tempDrunk = (s: GameState, n: number) => s.tempDrunk.some((d) => d.seat === n && drunkActive(s, d));
 
 /** 能力失灵：酒鬼、提线木偶（以为自己是好人）、被心上人弄醉的人，或正在中毒 */
 export function malfunction(s: GameState, n: number): boolean {

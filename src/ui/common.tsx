@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { createPortal } from 'react-dom';
 import { ROLES, TEAM_NAME, isEvilTeam, isPuppet, roleName, type Team } from '../engine/roles';
 import { balance, leanTag, whyPrefix, type Choice } from '../engine/balance';
-import { believedRole, isEvil, isPoisoned, keepsAbility, philoDrunk, seatOf, seatName } from '../engine/core';
+import { believedRole, drunkActive, isEvil, isPoisoned, keepsAbility, philoDrunk, seatOf, seatName } from '../engine/core';
 import type { GameState } from '../engine/types';
 import { Icon } from './icons';
 import { Emblem } from './Emblem';
@@ -460,8 +460,8 @@ export function seatMarks(s: GameState, n: number): Mark[] {
   if (s.harpy && !s.harpy.done && s.harpy.night === s.night && s.harpy.mad === n) out.push({ key: 'harpy', short: '狂', text: `要疯狂地证明 ${seatName(s.harpy.second)} 是邪恶的（鹰身女妖）` });
   if (s.bountyKnown[s.bountyKnown.length - 1] === n) out.push({ key: 'bounty', short: '赏', text: '赏金猎人现在盯着的邪恶玩家' });
   if (s.bansheeActive === n) out.push({ key: 'banshee', short: '妖', text: '报丧女妖能力生效：每天提名两次、投票算两票' });
-  const td = s.tempDrunk.find((d) => d.seat === n && d.from <= s.night && s.night <= d.to);
-  if (td) out.push({ key: 'tdrunk', short: '醉', text: `${td.to >= 999 ? '一直醉酒' : `醉酒到第 ${td.to} 天黄昏`}（${drunkWhy(td.why)}）`, cls: 'm-drunk' });
+  const td = s.tempDrunk.find((d) => d.seat === n && drunkActive(s, d));
+  if (td) out.push({ key: 'tdrunk', short: '醉', text: `${td.why === '游歌者' ? '醉酒，直到游歌者再选人或死亡' : td.to >= 999 ? '一直醉酒' : `醉酒到第 ${td.to} 天黄昏`}（${drunkWhy(td.why)}）`, cls: 'm-drunk' });
   if (s.philoDrunk === n && philoDrunk(s, n)) out.push({ key: 'phd', short: '醉', text: '哲学家拿了他的能力：醉酒，直到哲学家死亡或失灵', cls: 'm-drunk' });
   if (s.twin === n && s.seats.some((y) => y.role === 'eviltwin')) out.push({ key: 'twin', short: '双', text: '镜像双子的善良双子：他被处决邪恶直接获胜' });
   if (s.witchCurse && s.witchCurse.seat === n && s.witchCurse.night === s.night) out.push({ key: 'curse', short: '咒', text: '被女巫诅咒：这一天提名就会死', cls: 'm-evil' });

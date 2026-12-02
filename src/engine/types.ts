@@ -62,6 +62,8 @@ export interface NightState {
   woke: number[];
   /** 疯子今晚选的人 */
   lunaticPick: number | null;
+  /** 今晚被敲门的人的回答（同一晚只问一次） */
+  knocks?: Record<number, boolean>;
   /** 驱魔人选中了恶魔：恶魔今晚不醒 */
   exorcised?: boolean;
   /** 今晚已经走过的步骤（进度条用：用过一次性能力后这一步不会再"该跑"，但已经算一步） */

@@ -3,6 +3,7 @@ import { balance, type Choice } from './balance';
 import {
   aliveCount, aliveNeighbors, circleOrder, deathShield, demonSeat, findRole, inPlay, infoRoles, isDemonSeat, isEvil, malfunction, mustLie, notInPlay, scriptRolesOf,
   seatLabel, seatOf, seatName, teamOf, townsfolkNeighbors,
+  lookDemon, lookEvil, lookMinion,
 } from './core';
 import { pick, shuffle, type Rng } from './rng';
 import { F4 } from './setup';
@@ -54,7 +55,7 @@ export function pairVerdict(s: GameState, kind: PairKind, actorN: number, p: Pai
   const pair = [seatOf(s, a), seatOf(s, b)];
   if (pair.some((x) => x.role === p.role)) return 'true';
   if (kind !== 'investigator' && pair.some((x) => x.role === 'spy')) return 'twist';
-  if (kind === 'investigator' && pair.some((x) => x.role === 'recluse')) return 'twist';
+  if (kind === 'investigator' && pair.some((x) => lookMinion(s, x) && (lookEvil(s, x)!.as ?? p.role) === p.role)) return 'twist';
   return 'false';
 }
 
@@ -138,6 +139,12 @@ export function pairChoices(s: GameState, kind: PairKind, actorN: number, rng: R
       const minionRole = pickOr(targets.map((x) => x.role), rng) ?? pick(rolesOfTeam('minion'), rng);
       if (g) out.push(mk('recluse', { role: minionRole, seats: sorted(recluse.n, g.n) }, -1, `把陌客（${seatName(recluse.n)}）当成爪牙给出去（规则允许）：好人会去怀疑两个善良玩家，帮邪恶。`, 'twist'));
     }
+    // 要糖小孩、被蛊雕选中的人：被当作一个固定的爪牙
+    for (const x of kind === 'investigator' ? rest.filter((y) => y.role !== 'recluse' && lookMinion(s, y) && lookEvil(s, y)!.as) : []) {
+      const l = lookEvil(s, x)!;
+      const g = pickOr(goodOf(rest).filter((y) => y.n !== x.n), rng);
+      if (g) out.push(mk(`look${x.n}`, { role: l.as!, seats: sorted(x.n, g.n) }, -1, `把${l.who}（${seatName(x.n)}）当成【${roleName(l.as!)}】给出去（规则允许）：好人会去怀疑两个善良玩家，帮邪恶。`, 'twist'));
+    }
     // 场上根本没有这类角色（无神论者局、卡扎力还没定爪牙等）：只能编一个
     if (!out.length) {
       const two = shuffle(rest, rng).slice(0, 2);
@@ -188,21 +195,23 @@ interface Variant {
   desc: string;
 }
 
-function variants(relevant: Seat[]): Variant[] {
+function variants(s: GameState, relevant: Seat[]): Variant[] {
   const hasSpy = relevant.some((x) => x.role === 'spy');
-  const hasRec = relevant.some((x) => x.role === 'recluse');
+  const looks = relevant.filter((x) => lookEvil(s, x));
+  const hasRec = looks.length > 0;
+  const lookWho = [...new Set(looks.map((x) => lookEvil(s, x)!.who))].join('、');
   const out: Variant[] = [];
   for (const spyEvil of hasSpy ? [true, false] : [true])
     for (const recluseEvil of hasRec ? [false, true] : [false]) {
       const d: string[] = [];
       if (!spyEvil) d.push('间谍算作善良');
-      if (recluseEvil) d.push('陌客算作邪恶');
+      if (recluseEvil) d.push(`${lookWho}算作邪恶`);
       out.push({ spyEvil, recluseEvil, desc: d.join('，') });
     }
   return out;
 }
 
-const evilUnder = (x: Seat, v: Variant) => (x.role === 'spy' ? v.spyEvil : x.role === 'recluse' ? v.recluseEvil : isEvil(x));
+const evilUnder = (s: GameState, x: Seat, v: Variant) => (x.role === 'spy' ? v.spyEvil : lookEvil(s, x) ? v.recluseEvil : isEvil(x));
 
 export function chefCount(s: GameState, v: Variant = { spyEvil: true, recluseEvil: false, desc: '' }): number {
   // 按圆桌顺序数（旅行者坐在中间也算）
@@ -211,25 +220,25 @@ export function chefCount(s: GameState, v: Variant = { spyEvil: true, recluseEvi
   for (let i = 0; i < order.length; i++) {
     const a = seatOf(s, order[i]);
     const b = seatOf(s, order[(i + 1) % order.length]);
-    if (evilUnder(a, v) && evilUnder(b, v)) c++;
+    if (evilUnder(s, a, v) && evilUnder(s, b, v)) c++;
   }
   return c;
 }
 
 export function empathCount(s: GameState, n: number, v: Variant = { spyEvil: true, recluseEvil: false, desc: '' }): number {
-  return aliveNeighbors(s, n).filter((m) => evilUnder(seatOf(s, m), v)).length;
+  return aliveNeighbors(s, n).filter((m) => evilUnder(s, seatOf(s, m), v)).length;
 }
 
 /** 某个数字是否合规（健康时只能给这些） */
 export function legalNumbers(s: GameState, kind: 'chef' | 'empath', actorN: number): number[] {
   const relevant = kind === 'chef' ? s.seats : aliveNeighbors(s, actorN).map((m) => seatOf(s, m));
-  const set = new Set(variants(relevant).map((v) => (kind === 'chef' ? chefCount(s, v) : empathCount(s, actorN, v))));
+  const set = new Set(variants(s, relevant).map((v) => (kind === 'chef' ? chefCount(s, v) : empathCount(s, actorN, v))));
   return [...set].sort((a, b) => a - b);
 }
 
 export function numberChoices(s: GameState, kind: 'chef' | 'empath', actorN: number): Choice<number>[] {
   const relevant = kind === 'chef' ? s.seats : aliveNeighbors(s, actorN).map((m) => seatOf(s, m));
-  const vs = variants(relevant);
+  const vs = variants(s, relevant);
   const count = (v: Variant) => (kind === 'chef' ? chefCount(s, v) : empathCount(s, actorN, v));
   const base = count(vs[0]);
   const lbl = (n: number) => `比 ${n}`;
@@ -272,13 +281,13 @@ export function fortuneTruth(s: GameState, picks: number[]): boolean {
 export function fortuneChoices(s: GameState, actorN: number, picks: number[]): Choice<boolean>[] {
   const yes = fortuneTruth(s, picks);
   const demonIn = picks.some((n) => isDemonSeat(s, n));
-  const rec = picks.find((n) => seatOf(s, n).role === 'recluse');
+  const rec = picks.find((n) => lookDemon(s, seatOf(s, n)));
   const Y = (lean: number, reason: string, truth: boolean, extra: Partial<Choice<boolean>> = {}): Choice<boolean> => ({ key: 'yes', label: '点头：有恶魔', value: true, lean, reason, truth, ...extra });
   const N = (lean: number, reason: string, truth: boolean, extra: Partial<Choice<boolean>> = {}): Choice<boolean> => ({ key: 'no', label: '摇头：没有恶魔', value: false, lean, reason, truth, ...extra });
 
   if (!malfunction(s, actorN) && !mustLie(s, 'fortuneteller')) {
     if (yes) return [Y(0, demonIn ? '恶魔就在这两人里。' : `${seatName(s.redHerring)}是干扰项，所以也是"有"。`, true, { standard: true })];
-    if (rec) return [N(1, '按真实情况：两人都不是恶魔。帮善良。', true), Y(-1, `把陌客（${seatName(rec)}）当成恶魔（规则允许），帮邪恶。`, true, { twist: true })];
+    if (rec) return [N(1, '按真实情况：两人都不是恶魔。帮善良。', true), Y(-1, `把${lookEvil(s, seatOf(s, rec))!.who}（${seatName(rec)}）当成恶魔（规则允许），帮邪恶。`, true, { twist: true })];
     return [N(0, '两人都不是恶魔。', true, { standard: true })];
   }
   if (yes) {
@@ -298,7 +307,8 @@ export function revealVerdict(s: GameState, subjectN: number, r: RoleId): Verdic
   if (sub.role === r) return 'true';
   const t = ROLES[r].team;
   if (sub.role === 'spy' && (t === 'townsfolk' || t === 'outsider')) return 'twist';
-  if (sub.role === 'recluse' && (t === 'minion' || t === 'demon')) return 'twist';
+  const l = lookEvil(s, sub);
+  if (l && (t === 'minion' || t === 'demon') && (l.as ?? r) === r) return 'twist';
   return 'false';
 }
 
@@ -323,6 +333,8 @@ export function revealChoices(
   if (!malfunction(s, actorN) && !mustLie(s, ability)) {
     if (r === 'spy') return [mk('spy', 1, '按真实身份给，帮善良。', 'true'), mk(goodFake(), -1, '把间谍当成善良角色给出去（规则允许），帮邪恶。', 'twist')];
     if (r === 'recluse') return [mk('recluse', 1, '按真实身份给，帮善良。', 'true'), mk(minionFake(), -1, '把陌客当成爪牙给出去（规则允许），帮邪恶。', 'twist')];
+    const look = lookEvil(s, sub);
+    if (look?.as) return [mk(r, 1, '按真实身份给，帮善良。', 'true'), mk(look.as, -1, `把${look.who}当成【${roleName(look.as)}】给出去（规则允许），帮邪恶。`, 'twist')];
     return [mk(r, 0, r === 'drunk' ? '他就是酒鬼，直接给看"酒鬼"。' : '真实角色。', 'true', true)];
   }
   const out = [mk(r, 1, '中毒/酒鬼也可以给真角色。帮善良。', 'true')];
@@ -594,6 +606,8 @@ export function dreamerChoices(s: GameState, actorN: number, target: number, rng
       out.push(mk('demon', { good: real, evil: demon.role }, 1, `邪恶那一项给场上真实的恶魔【${roleName(demon.role)}】：好人能知道是哪种恶魔。帮善良。`, true));
     if (real === 'spy') out.push(mk('spy', { good: otherGood(), evil: otherEvil(['spy']) }, -1, '把间谍当成善良角色（规则允许）：两个角色都不是间谍，替他打掩护，帮邪恶。', true, { twist: true }));
     if (real === 'recluse') out.push(mk('recluse', { good: otherGood(['recluse']), evil: otherEvil() }, -1, '把陌客当成邪恶角色（规则允许）：好人会怀疑他，帮邪恶。', true, { twist: true }));
+    const look = real !== 'recluse' ? lookEvil(s, seatOf(s, target)) : null;
+    if (look?.as) out.push(mk('look', { good: otherGood([real]), evil: look.as }, -1, `把${look.who}当成【${roleName(look.as)}】（规则允许）：好人会怀疑他，帮邪恶。`, true, { twist: true }));
     return out;
   }
   const out = [mk('true', truthful, 1, '中毒/醉酒也可以给真信息。帮善良。', true)];
@@ -605,15 +619,15 @@ export function dreamerChoices(s: GameState, actorN: number, target: number, rng
 export function seamstressChoices(s: GameState, actorN: number, picks: [number, number]): Choice<boolean>[] {
   const [a, b] = picks.map((n) => seatOf(s, n));
   const same = isEvil(a) === isEvil(b);
-  const twistable = [a, b].some((x) => x.role === 'spy' || x.role === 'recluse');
+  const twistable = [a, b].some((x) => x.role === 'spy' || !!lookEvil(s, x));
   const Y = (lean: number, reason: string, truth: boolean, extra: Partial<Choice<boolean>> = {}): Choice<boolean> => ({ key: 'same', label: '点头：同一阵营', value: true, lean, reason, truth, ...extra });
   const N = (lean: number, reason: string, truth: boolean, extra: Partial<Choice<boolean>> = {}): Choice<boolean> => ({ key: 'diff', label: '摇头：不同阵营', value: false, lean, reason, truth, ...extra });
   if (!malfunction(s, actorN) && !mustLie(s, 'seamstress')) {
     const t = same ? Y(twistable ? 1 : 0, '真实答案。', true, { standard: !twistable }) : N(twistable ? 1 : 0, '真实答案。', true, { standard: !twistable });
     if (!twistable) return [t];
     const f = same
-      ? N(-1, '间谍/陌客可以被当成另一阵营（规则允许），帮邪恶。', true, { twist: true })
-      : Y(-1, '间谍/陌客可以被当成另一阵营（规则允许），帮邪恶。', true, { twist: true });
+      ? N(-1, '间谍、陌客、要糖小孩、被蛊雕选中的人可以被当成另一阵营（规则允许），帮邪恶。', true, { twist: true })
+      : Y(-1, '间谍、陌客、要糖小孩、被蛊雕选中的人可以被当成另一阵营（规则允许），帮邪恶。', true, { twist: true });
     return [t, f];
   }
   const t = same ? Y(1, '中毒/醉酒也可以给真答案。帮善良。', true) : N(1, '中毒/醉酒也可以给真答案。帮善良。', true);
@@ -922,11 +936,11 @@ function steps(s: GameState, a: number, b: number): number {
 }
 
 /** 钟表匠：恶魔到最近的爪牙几步。spyMinion = 间谍算不算爪牙，recluse = 陌客被当成什么 */
-export function clockmakerCount(s: GameState, spyMinion = true, recluse: 'none' | 'minion' | 'demon' = 'none'): number {
-  const d = recluse === 'demon' ? s.seats.find((x) => x.role === 'recluse') : demonSeat(s) ?? s.seats.find((x) => !x.traveller && teamOf(x.role) === 'demon');
+export function clockmakerCount(s: GameState, spyMinion = true, recluse: 'none' | 'minion' | 'demon' = 'none', who: RoleId = 'recluse'): number {
+  const d = recluse === 'demon' ? s.seats.find((x) => x.role === who) : demonSeat(s) ?? s.seats.find((x) => !x.traveller && teamOf(x.role) === 'demon');
   if (!d) return 0;
   const minions = s.seats.filter(
-    (x) => !x.traveller && x.n !== d.n && ((teamOf(x.role) === 'minion' && (spyMinion || x.role !== 'spy')) || (recluse === 'minion' && x.role === 'recluse')),
+    (x) => !x.traveller && x.n !== d.n && ((teamOf(x.role) === 'minion' && (spyMinion || x.role !== 'spy')) || (recluse === 'minion' && x.role === who)),
   );
   if (!minions.length) return 0;
   return Math.min(...minions.map((m) => steps(s, d.n, m.n)));
@@ -942,6 +956,9 @@ export function clockmakerChoices(s: GameState, actorN: number): Choice<number>[
       alt.set(clockmakerCount(s, true, 'minion'), '陌客被当成爪牙（规则允许）');
       alt.set(clockmakerCount(s, true, 'demon'), '陌客被当成恶魔（规则允许）');
     }
+    const tt = s.seats.find((x) => x.role === 'trickortreat');
+    const tl = tt && lookEvil(s, tt);
+    if (tl?.as) alt.set(clockmakerCount(s, true, teamOf(tl.as) === 'demon' ? 'demon' : 'minion', 'trickortreat'), `要糖小孩被当成【${roleName(tl.as)}】（规则允许）`);
     alt.delete(base);
     const out: Choice<number>[] = [{ key: `n${base}`, label: `比 ${base}`, value: base, lean: alt.size ? 1 : 0, truth: true, standard: !alt.size, reason: '真实答案。' }];
     for (const [n, why] of alt) out.push({ key: `n${n}`, label: `比 ${n}`, value: n, lean: -1, truth: true, twist: true, reason: `${why}，帮邪恶。` });
@@ -968,8 +985,9 @@ export function oracleChoices(s: GameState, actorN: number): Choice<number>[] {
   const dead = s.seats.filter((x) => !x.alive && !x.left);
   if (!malfunction(s, actorN) && !mustLie(s, 'oracle')) {
     const out: Choice<number>[] = [{ key: `n${base}`, label: `比 ${base}`, value: base, lean: 0, truth: true, standard: true, reason: '真实答案。' }];
-    if (dead.some((x) => x.role === 'recluse' && !isEvil(x)))
-      out.push({ key: `n${base + 1}`, label: `比 ${base + 1}`, value: base + 1, lean: -1, truth: true, twist: true, reason: '死去的陌客被当成邪恶（规则允许），帮邪恶。' });
+    const looks = dead.filter((x) => lookEvil(s, x));
+    if (looks.length)
+      out.push({ key: `n${base + 1}`, label: `比 ${base + 1}`, value: base + 1, lean: -1, truth: true, twist: true, reason: `死去的${lookEvil(s, looks[0])!.who}被当成邪恶（规则允许），帮邪恶。` });
     if (dead.some((x) => x.role === 'spy'))
       out.push({ key: `n${base - 1}`, label: `比 ${base - 1}`, value: base - 1, lean: -1, truth: true, twist: true, reason: '死去的间谍被当成善良（规则允许），帮邪恶。' });
     if (out.length > 1) out[0] = { ...out[0], lean: 1, standard: false, reason: '按真实阵营算，帮善良。' };
@@ -1300,7 +1318,7 @@ export function viChoices(s: GameState, actorN: number, target: number): Choice<
   });
   if (!malfunction(s, actorN) && !mustLie(s, 'villageidiot')) {
     const out = [mk(evil, twistable ? 1 : 0, s.fauxPaw === target ? '他被半兽人的能力当成邪恶。' : '真实答案。', true, { standard: !twistable })];
-    if (twistable) out.push(mk(!evil, -1, '间谍/陌客可以被当成另一阵营（规则允许），帮邪恶。', true, { twist: true }));
+    if (twistable) out.push(mk(!evil, -1, '间谍、陌客、要糖小孩、被蛊雕选中的人可以被当成另一阵营（规则允许），帮邪恶。', true, { twist: true }));
     return out;
   }
   return vortoxOnly(s, 'villageidiot', [mk(evil, 1, '中毒/醉酒也可以给真答案。帮善良。', true), mk(!evil, evil ? -1 : 0, '假答案。中毒的标准用法。', false, { standard: true })]);

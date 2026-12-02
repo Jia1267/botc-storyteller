@@ -3,7 +3,7 @@ import { ROLES, type RoleId } from './roles';
 import { seeded } from './rng';
 import { newGame, randomSetup, refreshSetup, startDeal } from './setup';
 import { completeSlot, currentSlot, dealNext, slotActor } from './flow';
-import { isPoisoned } from './core';
+import { isPoisoned, lookEvil, tempDrunk } from './core';
 import { SCRIPT_LIST, type ScriptId } from './editions';
 import { HB_NIGHT, isHb, type HbEffect } from './homebrew';
 import type { GameState } from './types';
@@ -98,5 +98,39 @@ describe('中文社区剧本', () => {
     runTo(s, (x) => x === 'titan');
     completeSlot(s, { kind: 'hb', picks: [], opt: null, open: null, effects: [{ seat: 5, what: 'evil', on: true, label: '' }] });
     expect(s.seats[4].alignment).toBe('evil');
+  });
+
+  it('游歌者死了，他弄醉的人立刻清醒', () => {
+    const s = game('beach', ['bard', 'noble', 'pixie', 'fortuneteller', 'titan', 'witch', 'fanggu'], 'fanggu');
+    s.tempDrunk.push({ seat: 2, from: 1, to: 999, why: '游歌者' });
+    expect(tempDrunk(s, 2)).toBe(true);
+    s.seats[0].alive = false;
+    expect(tempDrunk(s, 2)).toBe(false);
+  });
+
+  it('代号X：只有被点了两次以上的人默认死亡', () => {
+    const c = { s: newGame(), actor: { n: 1, role: 'codex' as RoleId, startRole: 'codex' as RoleId, alive: true }, picks: [2, 3], opt: null, open: null, bad: false, counts: { 2: 2, 3: 1 } };
+    const fx = HB_NIGHT.codex!.effects!(c as never);
+    expect(fx.filter((e) => e.what === 'kill').map((e) => e.seat)).toEqual([2]);
+    expect(fx.filter((e) => e.what === 'poison').length).toBe(2);
+  });
+
+  it('被敲门的回答记到当晚，同一晚不再问', () => {
+    const s = game('halloween', ['washerwoman', 'chef', 'empath', 'dreamer', 'trickortreat', 'headless', 'imp'], 'imp');
+    runTo(s, (x) => x === 'dawn');
+    completeSlot(s, { kind: 'none' });
+    s.phase = 'night';
+    s.night = 2;
+    s.ns = { slot: -1, doneActors: [], deaths: [], monk: null, woke: [], lunaticPick: null };
+    runTo(s, (x) => x === 'headless');
+    completeSlot(s, { kind: 'hb', picks: [1], opt: null, open: false, effects: [] });
+    expect(s.ns?.knocks?.[1]).toBe(false);
+  });
+
+  it('要糖小孩被当作他得知的邪恶角色', () => {
+    const s = game('halloween', ['washerwoman', 'chef', 'empath', 'dreamer', 'trickortreat', 'headless', 'imp'], 'imp');
+    s.hb = { ...s.hb!, trick: { tf: 'chef', evil: 'headless' } };
+    expect(lookEvil(s, s.seats[4])).toEqual({ as: 'headless', who: '要糖小孩' });
+    expect(lookEvil(s, s.seats[0])).toBeNull();
   });
 });
