@@ -1,4 +1,4 @@
-import { ROLES, TEAM_NAME, isEvilTeam, roleName, rolesOfTeam, type RoleId, type Team } from './roles';
+import { ROLES, TEAM_NAME, isEvilTeam, isPuppet, roleName, rolesOfTeam, type RoleId, type Team } from './roles';
 import { balance, type Choice } from './balance';
 import {
   aliveCount, aliveNeighbors, circleOrder, deathShield, demonSeat, findRole, inPlay, infoRoles, isDemonSeat, isEvil, malfunction, mustLie, notInPlay, scriptRolesOf,
@@ -155,13 +155,13 @@ export function pairChoices(s: GameState, kind: PairKind, actorN: number, rng: R
     const a = pick(g2, rng);
     const b = pick(g2.filter((x) => x.n !== a.n), rng);
     // 调查员也给不在场的爪牙：给场上真实的爪牙种类等于把它泄露出去（提线木偶更不能看到"提线木偶"）
-    const fake = kind === 'investigator' ? (pickOr(notInPlay(s, 'minion', ['marionette']), rng) ?? fakeRole('minion')) : fakeRole(team);
+    const fake = kind === 'investigator' ? (pickOr(notInPlay(s, 'minion', ['marionette', 'doll']), rng) ?? fakeRole('minion')) : fakeRole(team);
     const reason =
       kind === 'investigator'
         ? '假信息：给一个不在场的爪牙，两个好人被冤枉成爪牙嫌疑。中毒的标准用法。'
         : `假信息：给一个不在场的角色，指向两个好人。看起来很正常，不容易被识破。`;
     out.push(mk('fake', { role: fake, seats: sorted(a.n, b.n) }, 0, reason, 'false', true));
-    const realMinion = pickOr(s.seats.filter((x) => ROLES[x.role].team === 'minion' && x.role !== 'marionette').map((x) => x.role), rng);
+    const realMinion = pickOr(s.seats.filter((x) => ROLES[x.role].team === 'minion' && !isPuppet(x.role)).map((x) => x.role), rng);
     if (kind === 'investigator' && realMinion && realMinion !== fake)
       out.push(mk('realMinion', { role: realMinion, seats: sorted(a.n, b.n) }, 1, `假信息，但用场上真实的爪牙【${roleName(realMinion)}】：好人能知道是哪种爪牙。帮善良。`, 'false'));
   }
@@ -318,7 +318,7 @@ export function revealChoices(
     pick(rolesOfTeam('townsfolk'), rng);
   // 编爪牙用不在场的种类：场上真实的爪牙种类不能白送出去
   const minionFake = () =>
-    pickOr(notInPlay(s, 'minion', ['marionette', ...said]), rng) ?? pickOr(scriptRolesOf(s, 'minion').filter((x) => !said.includes(x)), rng) ?? pick(rolesOfTeam('minion'), rng);
+    pickOr(notInPlay(s, 'minion', ['marionette', 'doll', ...said]), rng) ?? pickOr(scriptRolesOf(s, 'minion').filter((x) => !said.includes(x)), rng) ?? pick(rolesOfTeam('minion'), rng);
 
   if (!malfunction(s, actorN) && !mustLie(s, ability)) {
     if (r === 'spy') return [mk('spy', 1, '按真实身份给，帮善良。', 'true'), mk(goodFake(), -1, '把间谍当成善良角色给出去（规则允许），帮邪恶。', 'twist')];
@@ -699,7 +699,7 @@ export interface PlagueInfo {
 export function plagueChoices(s: GameState, rng: Rng): Choice<PlagueInfo>[] {
   const minions = scriptRolesOf(s, 'minion');
   const out: Choice<PlagueInfo>[] = [];
-  const minion = pickOr(s.seats.filter((x) => x.alive && ROLES[x.role].team === 'minion' && x.role !== 'marionette'), rng);
+  const minion = pickOr(s.seats.filter((x) => x.alive && ROLES[x.role].team === 'minion' && !isPuppet(x.role)), rng);
   if (minions.includes('spy') && minion)
     out.push({ key: 'spy', label: `间谍能力给 ${seatName(minion.n)}（${roleName(minion.role)}）`, value: { ability: 'spy', to: minion.n }, lean: 0, truth: true, standard: true, reason: '相克规则：由一名活着的爪牙获得间谍能力，每晚看魔典。影响适中。' });
   if (minions.includes('harpy'))

@@ -1,4 +1,5 @@
-import { FABLED, ROLES, isEvilTeam, roleName, type FabledId, type RoleId } from './roles';
+import { FABLED, ROLES, isEvilTeam, isPuppet, roleName, type FabledId, type RoleId } from './roles';
+import { newHb } from './homebrew';
 import { balance, recommend, type Choice } from './balance';
 import { actorFor, inPlay, isEvil, lilMonsta, notInPlay, scriptOf, scriptRolesOf, seatName } from './core';
 import { SCRIPTS, type ScriptDef, type ScriptId } from './editions';
@@ -59,7 +60,7 @@ export function alchemistAbilityFor(script: ScriptRef, roles: RoleId[]): RoleId 
 
 /** 教父的能力在场（教父本人，或拿到教父能力的炼金术士）：外来者 ±1。alch = 说书人手动给炼金术士定的能力 */
 export const godfatherMod = (script: ScriptRef, roles: RoleId[], alch?: RoleId | null) =>
-  roles.includes('godfather') || (roles.includes('alchemist') && (alch !== undefined ? alch : alchemistAbilityFor(script, roles)) === 'godfather');
+  roles.includes('godfather') || roles.includes('headless') || (roles.includes('alchemist') && (alch !== undefined ? alch : alchemistAbilityFor(script, roles)) === 'godfather');
 
 /** 按当前局面（含说书人手动换的炼金术士能力）判断教父的能力在不在场 */
 export const godfatherModFor = (s: GameState) => godfatherMod(scriptOf(s), s.seats.map((x) => x.role), s.alchemistPicked ? s.alchemistAbility : undefined);
@@ -67,6 +68,7 @@ export const godfatherModFor = (s: GameState) => godfatherMod(scriptOf(s), s.sea
 /** 外来者人数的修正：男爵 +2、气球驾驶员 +1、方古 +1、亡骨魔 −1、哨兵 ±1、教父 ±1。roles 要包含恶魔 */
 const outsiderDelta = (roles: RoleId[], sentinelDelta: number, script: ScriptRef = 'tb', godfatherDelta = 1, alch?: RoleId | null, hermitDelta = 0) =>
   (roles.includes('baron') ? 2 : 0) + (roles.includes('balloonist') ? 1 : 0) + (roles.includes('fanggu') ? 1 : 0) - (roles.includes('vigormortis') ? 1 : 0) +
+  (roles.includes('hypnotist') ? 1 : 0) + (roles.includes('bloodymary') ? 1 : 0) +
   sentinelDelta + (godfatherMod(script, roles, alch) ? godfatherDelta : 0) + (roles.includes('hermit') ? hermitDelta : 0);
 
 export interface RandomSetup {
@@ -87,14 +89,17 @@ export function randomSetup(script: ScriptRef, count: number, rng: Rng, sentinel
     const demon = pick(of('demon'), rng);
     const lil = demon === 'lilmonsta';
     // 卡扎力：开局没有爪牙（第一晚由他指定）；堤丰之首：多一个爪牙
-    const mCount = demon === 'kazali' ? 0 : m + (lil ? 1 : 0) + (demon === 'lordoftyphon' ? 1 : 0);
+    // 海之子：没有爪牙，空出来的位置给外来者
+    const mCount = demon === 'kazali' || demon === 'seaborn' ? 0 : m + (lil ? 1 : 0) + (demon === 'lordoftyphon' ? 1 : 0);
     const minions = sample(of('minion'), mCount, rng);
+    // 泰坦配板时占一个爪牙的位置
+    if (minions.length && of('outsider').includes('titan') && rng() < 0.3) minions[0] = 'titan';
     let towns = pickTownsfolk(of('townsfolk'), t + (demon === 'kazali' ? m : 0), 0, rng, !!sc.f4Cap);
-    const outs = of('outsider');
+    const outs = of('outsider').filter((r) => r !== 'titan');
     // 教父：本来没有外来者就只能 +1
     const gfd = o === 0 || rng() < 0.5 ? 1 : -1;
     const hd = rng() < 0.5 ? 0 : -1;
-    const outCount = Math.max(0, Math.min(outs.length, o + outsiderDelta([...towns, ...minions, demon], sentinelDelta, script, gfd, undefined, hd)));
+    const outCount = Math.max(0, Math.min(outs.length, o + (demon === 'seaborn' ? m : 0) + outsiderDelta([...towns, ...minions, demon], sentinelDelta, script, gfd, undefined, hd)));
     const tFinal = count - minions.length - (lil ? 0 : 1) - outCount;
     if (tFinal < 1 && tries < 50) continue;
     // 多了就去掉几个（保留气球驾驶员/炼金术士），少了就补（不再补它们，免得外来者人数又变）
@@ -288,6 +293,9 @@ export function setupReasons(roles: RoleId[]): string[] {
   if (has('godfather')) out.push('有教父：外来者死亡当晚他会杀人');
   if (has('alhadikhia')) out.push('哈迪寂亚：每晚点三个人自己决定生死，死人也可能复活');
   if (has('marionette')) out.push('有提线木偶：坐在恶魔旁边的"好人"其实是爪牙');
+  if (has('doll')) out.push('有玩偶：坐在恶魔旁边的"好人"其实是爪牙');
+  if (has('seaborn')) out.push('海之子：没有爪牙，空出的位置都是外来者');
+  if (has('titan')) out.push('有泰坦：他占一个爪牙的位置，第一晚变成邪恶');
   if (has('bountyhunter')) out.push('有赏金猎人：有一名镇民是邪恶的');
   if (has('harpy')) out.push('有鹰身女妖：每天逼一个人疯狂指认别人，做不到可能死');
   if (has('shabaloth')) out.push('沙巴洛斯：每晚杀两个人，但可能吐出一个复活');
@@ -362,6 +370,7 @@ export function newGame(): GameState {
     bansheeActive: null,
     alsaahirDay: 0,
     tempDrunk: [],
+    hb: newHb(),
     grandchild: null,
     pukkaPoison: null,
     shabalothLast: [],
@@ -539,8 +548,10 @@ function normalize(s: GameState, rng: Rng, keep?: number) {
   // 本来没有外来者时教父只能 +1
   if (o === 0) s.godfatherDelta = 1;
   const alch = s.alchemistPicked ? s.alchemistAbility : undefined;
-  const target = Math.max(0, Math.min(scriptRolesOf(s, 'outsider').length, o + outsiderDelta([...roles, ...(s.demonChar ? [s.demonChar] : [])], s.sentinelDelta, scriptOf(s), s.godfatherDelta, alch, s.hermitDelta)));
-  const team = (x: Seat) => ROLES[x.role].team;
+  const seaborn = roles.includes('seaborn') ? DISTRIBUTION[s.count][2] : 0;
+  const target = Math.max(0, Math.min(scriptRolesOf(s, 'outsider').filter((r) => r !== 'titan').length, o + seaborn + outsiderDelta([...roles, ...(s.demonChar ? [s.demonChar] : [])], s.sentinelDelta, scriptOf(s), s.godfatherDelta, alch, s.hermitDelta)));
+  // 泰坦配板时算爪牙
+  const team = (x: Seat) => (x.role === 'titan' ? 'minion' : ROLES[x.role].team);
   // 巡山人带进来的落难少女是拿掉一个镇民换的：允许多一个外来者，也不把她换走
   const damsel = roles.includes('huntsman') && roles.includes('damsel');
   for (let guard = 0; guard < 6; guard++) {
@@ -553,7 +564,7 @@ function normalize(s: GameState, rng: Rng, keep?: number) {
       v.role = v.startRole = r;
     } else if (outs.length < target) {
       const v = pick(s.seats.filter((x) => team(x) === 'townsfolk' && x.n !== keep && !SETUP_TOWNS.includes(x.role)), rng);
-      const r = pick(notInPlay(s, 'outsider'), rng);
+      const r = pick(notInPlay(s, 'outsider', ['titan']), rng);
       if (!v || !r) break;
       v.role = v.startRole = r;
     } else break;
@@ -590,9 +601,12 @@ export function setGodfatherDelta(s: GameState, d: number, rng: Rng) {
 
 /** 教父：外来者 +1 / −1（本来没有外来者时只能 +1） */
 export function godfatherChoices(s: GameState): Choice<number>[] {
-  const out: Choice<number>[] = [{ key: 'plus', label: '外来者 +1', value: 1, lean: -1, truth: true, standard: true, reason: '多一个外来者、少一个镇民，外来者死了教父才能杀人，帮邪恶。' }];
+  const gf = godfatherMod(scriptOf(s), s.seats.map((x) => x.role).filter((r) => r !== 'headless'), s.alchemistPicked ? s.alchemistAbility : undefined);
+  const out: Choice<number>[] = [
+    { key: 'plus', label: '外来者 +1', value: 1, lean: -1, truth: true, standard: true, reason: gf ? '多一个外来者、少一个镇民，外来者死了教父才能杀人，帮邪恶。' : '多一个外来者、少一个镇民，好人的能力少了，帮邪恶。' },
+  ];
   if (DISTRIBUTION[s.count][1] > 0)
-    out.push({ key: 'minus', label: '外来者 −1', value: -1, lean: 1, truth: true, reason: '少一个外来者、多一个镇民，教父更难杀人，帮善良。' });
+    out.push({ key: 'minus', label: '外来者 −1', value: -1, lean: 1, truth: true, reason: gf ? '少一个外来者、多一个镇民，教父更难杀人，帮善良。' : '少一个外来者、多一个镇民，帮善良。' });
   return out;
 }
 
@@ -614,7 +628,7 @@ export function shuffleSeats(s: GameState, rng: Rng) {
 
 /** 提线木偶必须和恶魔相邻：不相邻就和恶魔下一位换角色 */
 export function fixMarionette(s: GameState) {
-  const m = s.seats.find((x) => x.role === 'marionette');
+  const m = s.seats.find((x) => isPuppet(x.role));
   const d = s.seats.find((x) => !x.traveller && ROLES[x.role].team === 'demon');
   if (!m || !d) return;
   const N = s.count;
@@ -816,7 +830,7 @@ export function evilTownsfolkChoices(s: GameState, rng: Rng): Choice<number>[] {
 
 /** 提线木偶以为自己是的善良角色（不在场；不给气球驾驶员，免得牵扯外来者人数） */
 export function marionetteFakeChoices(s: GameState): Choice<RoleId>[] {
-  if (!inPlay(s, 'marionette')) return [];
+  if (!inPlay(s, 'marionette') && !inPlay(s, 'doll')) return [];
   const pool = notInPlay(s, 'townsfolk', ['balloonist', ...(s.drunkFake ? [s.drunkFake] : [])]);
   return pool.map((r): Choice<RoleId> => {
     const def = ROLES[r];
@@ -954,9 +968,9 @@ export function startDeal(s: GameState) {
   if (lilMonsta(s)) lines.push('恶魔是小怪宝（无人扮演，每晚由爪牙照看）');
   if (s.drunkFake && inPlay(s, 'drunk')) lines.push(`酒鬼以为自己是【${roleName(s.drunkFake)}】`);
   if (s.lunaticFake) lines.push(`疯子以为自己是【${roleName(s.lunaticFake)}】`);
-  if (s.marionetteFake) lines.push(`提线木偶以为自己是【${roleName(s.marionetteFake)}】`);
+  if (s.marionetteFake) lines.push(`${inPlay(s, 'doll') ? '玩偶' : '提线木偶'}以为自己是【${roleName(s.marionetteFake)}】`);
   if (s.alchemistAbility) lines.push(`炼金术士拥有【${roleName(s.alchemistAbility)}】的能力`);
-  if (godfatherModFor(s)) lines.push(`教父：外来者 ${s.godfatherDelta > 0 ? '+1' : '−1'}`);
+  if (godfatherModFor(s)) lines.push(`${s.seats.some((x) => x.role === 'headless') ? '无头南瓜骑士' : '教父'}：外来者 ${s.godfatherDelta > 0 ? '+1' : '−1'}`);
   const etf = s.seats.find((x) => x.alignment === 'evil');
   if (etf) lines.push(`邪恶镇民（赏金猎人）：${seatName(etf.n)}${roleName(etf.role)}`);
   if (s.amnesiacAbility) lines.push(`失忆者的能力：像${roleName(s.amnesiacAbility)}一样`);

@@ -1,4 +1,4 @@
-import { ROLES, isEvilTeam, roleName, type RoleId, type Team } from './roles';
+import { ROLES, isEvilTeam, isPuppet, roleName, type RoleId, type Team } from './roles';
 import {
   abilityAlive, addLog, aliveCount, aliveVoters, boneRegained, deathShield, demonCause, drunkOrPoisoned, preachedNow, demonSeat, diedOnDay, hasAbility, inPlay, isDemonSeat, isEvil, isPoisoned, kill, lilMonsta,
   malfunction, scriptOf, seatLabel, seatOf, teamOf, vortoxActive, wakesAs, seatName, falseWhy,
@@ -6,6 +6,8 @@ import {
 import { firstNightOnly } from './nightOrder';
 import { balloonRemaining, killPreview, pairLabel, scarletCanTakeOver, type PairInfo } from './info';
 import type { GameState, Seat, SlotId } from './types';
+import { HB_NIGHT, hbCandidates, hbMarkDone, isHb, roninSub, roninSwap, type HbPayload } from './homebrew';
+import type { HbId } from './hbRoles';
 
 export const slotsFor = (s: GameState, night = s.night): SlotId[] => (night === 1 ? scriptOf(s).firstNight : scriptOf(s).otherNights);
 
@@ -103,6 +105,7 @@ function lunaticStepNeeded(s: GameState): boolean {
 }
 
 function candidates(s: GameState, slot: SlotId): Seat[] {
+  if (isHb(slot)) return hbCandidates(s, slot, (x, r) => wakesAs(s, x, r));
   if (slot === 'imp' || slot === 'vortox') {
     const d = demonSeat(s);
     return d && d.role === slot && s.night > 1 && !s.ns?.exorcised && !s.ns?.noDemonKill ? [d] : [];
@@ -196,7 +199,7 @@ export const kingKilledTonight = (s: GameState) =>
   s.seats.some((x) => x.role === 'king' && !x.alive && x.death?.when === 'night' && x.death.night === s.night && demonCause(x.death.cause));
 
 /** 爪牙（提线木偶不算：他不知道自己是爪牙，爪牙互认时不叫他） */
-export const minionSeats = (s: GameState) => s.seats.filter((x) => ROLES[x.role].team === 'minion' && x.role !== 'marionette');
+export const minionSeats = (s: GameState) => s.seats.filter((x) => ROLES[x.role].team === 'minion' && !isPuppet(x.role));
 
 export function shouldRun(s: GameState, slot: SlotId): boolean {
   switch (slot) {
@@ -269,7 +272,7 @@ function advance(s: GameState) {
   const order = slotsFor(s);
   const ns = s.ns!;
   // 同一个能力还有人没处理（例如食人族也拿到了这个能力）
-  if (ns.slot >= 0 && !s.winner && ROLE_SLOTS.includes(order[ns.slot]) && pendingActors(s, order[ns.slot]).length) return;
+  if (ns.slot >= 0 && !s.winner && (ROLE_SLOTS.includes(order[ns.slot]) || isHb(order[ns.slot])) && pendingActors(s, order[ns.slot]).length) return;
   let i = ns.slot + 1;
   // 夜里已经分出胜负，直接天亮宣布
   if (s.winner) i = order.length - 1;
@@ -422,7 +425,8 @@ export type SlotPayload =
   | { kind: 'summon'; target: number; role: RoleId }
   | { kind: 'barista'; seat: number; mode: 'sober' | 'twice' }
   | { kind: 'harlot'; target: number; agreed: boolean; kill: boolean }
-  | { kind: 'cackle'; target: number; role: RoleId };
+  | { kind: 'cackle'; target: number; role: RoleId }
+  | HbPayload;
 
 /** 这一步里玩家用能力"选择"了哪些人（莽夫用） */
 function chosenSeats(p: SlotPayload): number[] {
@@ -478,11 +482,14 @@ export function demonKillPreview(s: GameState, n: number): { dies: boolean; text
   const x = seatOf(s, n);
   if (x.alive && s.ns?.monk === n) return { dies: false, text: `${seatName(n)} 今晚受到僧侣保护，不会死。` };
   if (x.alive && x.role === 'soldier' && !malfunction(s, n)) return { dies: false, text: `${seatName(n)} 是士兵，恶魔杀不死他。` };
+  const sub = roninSub(s, n);
+  if (sub !== null) return { dies: false, text: `${seatName(n)} 被浪人选中：改由 ${seatLabel(s, sub)} 代替死亡。` };
   return killPreview(s, n);
 }
 
 /** 恶魔杀人：僧侣、士兵挡下；孙子被恶魔杀死时祖母也死 */
 function demonKill(s: GameState, n: number, cause = '被恶魔杀死'): boolean {
+  n = roninRedirect(s, n);
   const pv = demonKillPreview(s, n);
   if (!pv.dies && (s.ns?.monk === n || seatOf(s, n).role === 'soldier')) {
     addLog(s, 'night', pv.text);
@@ -497,6 +504,67 @@ function demonKill(s: GameState, n: number, cause = '被恶魔杀死'): boolean 
     }
   }
   return died;
+}
+
+/** 浪人：恶魔今晚杀的正好是他选的人，改由一名邪恶玩家代替 */
+function roninRedirect(s: GameState, n: number): number {
+  const sub = roninSwap(s, n);
+  if (sub === null) return n;
+  addLog(s, 'night', `浪人选中的 ${seatName(n)} 被恶魔攻击：改由 ${seatLabel(s, sub)} 代替死亡，浪人重新获得能力`);
+  return sub;
+}
+
+/** 中文社区角色这一步的结果 */
+function applyHb(s: GameState, r: HbId, actor: Seat, p: HbPayload) {
+  const spec = HB_NIGHT[r];
+  const who = `${roleName(r)}（${seatName(actor.n)}）`;
+  if (r === 'bingbi' || r === 'huguan' || r === 'shaxing' || r === 'jiutuo') hbMarkDone(s, r, actor.n);
+  if (p.skip) {
+    addLog(s, 'night', `${who}今晚没有用能力`);
+    return;
+  }
+  if (spec?.once) actor.used = true;
+  if (r === 'ronin' && p.picks[0] && !malfunction(s, actor.n)) s.hb.ronin = { seat: p.picks[0], night: s.night, actor: actor.n };
+  if (r === 'trickortreat' && s.night === 1 && p.roles) {
+    const tf = p.roles.find((x) => teamOf(x) === 'townsfolk');
+    const ev = p.roles.find((x) => isEvilTeam(teamOf(x)));
+    if (tf && ev) s.hb.trick = { tf, evil: ev };
+  }
+  if (r === 'hypnotist' && p.effects.some((e) => e.on && e.what === 'evil')) actor.used = true;
+  const parts: string[] = [];
+  if (p.picks.length) parts.push(`选了 ${p.picks.map(seatName).join('、')}`);
+  if (p.opt) parts.push(`选了【${ROLES[p.opt as RoleId] ? roleName(p.opt as RoleId) : p.opt === 'left' ? '左' : p.opt === 'right' ? '右' : p.opt}】`);
+  if (p.open !== null) parts.push(p.open ? '对方开了门' : '对方拒绝开门');
+  if (p.info) parts.push(`得知：${p.info}`);
+  const tag = p.truth === undefined ? '' : p.truth ? '（真实信息）' : `（假信息${falseWhy(s, actor.n, r) ? `：${falseWhy(s, actor.n, r)}` : ''}）`;
+  addLog(s, 'night', `${who}${parts.join('，') || '这一步处理完了'}${tag}`, p.truth);
+  if (p.truth !== undefined) infoStat(s, p.truth);
+  for (const e of p.effects.filter((x) => x.on)) {
+    const x = seatOf(s, e.seat);
+    switch (e.what) {
+      case 'kill':
+        kill(s, e.seat, 'night', `被${roleName(r)}杀死`);
+        break;
+      case 'demonKill':
+        demonKill(s, e.seat);
+        break;
+      case 'drunk':
+        s.tempDrunk.push({ seat: e.seat, from: s.night, to: e.long ? 9999 : s.night, why: roleName(r) });
+        break;
+      case 'poison':
+        s.hb.poison.push({ seat: e.seat, from: s.night, to: e.long ? 9999 : s.night, why: roleName(r) });
+        break;
+      case 'evil':
+        setAlignment(x, true);
+        break;
+      case 'gain':
+        if (!e.role) break;
+        if (r === 'ladyoflake') s.gained[e.seat] = e.role;
+        else s.hb.tempGain.push({ seat: e.seat, role: e.role, from: s.night, to: s.night });
+        break;
+    }
+    addLog(s, 'night', `${roleName(r)}：${e.label}`);
+  }
 }
 
 /** 复活（教授、沙巴洛斯） */
@@ -579,7 +647,7 @@ export function completeSlot(s: GameState, p: SlotPayload) {
   const ns = s.ns!;
   const eff = effectiveSlot(s, slot);
   const tagWho = (x: Seat) =>
-    x.role === 'drunk' ? '（其实是酒鬼）' : x.role === 'marionette' ? '（其实是提线木偶）' : x.role === 'cannibal' ? '（食人族）' : x.role === 'pixie' ? '（小精灵）' : x.role === 'amnesiac' ? '（失忆者）' : x.role === 'alchemist' && slot !== 'alchemist' ? '（炼金术士）' : x.role === 'philosopher' && eff !== 'philosopher' ? '（哲学家）' : '';
+    x.role === 'drunk' ? '（其实是酒鬼）' : x.role === 'marionette' ? '（其实是提线木偶）' : x.role === 'doll' ? '（其实是玩偶）' : x.role === 'cannibal' ? '（食人族）' : x.role === 'pixie' ? '（小精灵）' : x.role === 'amnesiac' ? '（失忆者）' : x.role === 'alchemist' && slot !== 'alchemist' ? '（炼金术士）' : x.role === 'philosopher' && eff !== 'philosopher' ? '（哲学家）' : '';
   const who = actor ? `${seatName(actor.n)}${tagWho(actor)}` : '';
   // 假信息、误导都写出理由：结束后对照记录，每条线索都说得通
   // 理由在写记录时再算：选中莽夫的人是这一步里才醉的
@@ -615,6 +683,7 @@ export function completeSlot(s: GameState, p: SlotPayload) {
     if (!(slot === 'lunatic' && s.night === 1)) ns.woke.push(actor.n);
   }
 
+  if (isHb(eff) && p.kind === 'hb' && actor) applyHb(s, eff, actor, p);
   switch (eff) {
     case 'dawn': {
       const d = ns.deaths;
@@ -1620,6 +1689,8 @@ export function previewImp(s: GameState, target: number): ImpPreview {
   if (t.role === 'soldier' && !malfunction(s, target)) return { kind: 'none', reason: `${seatName(target)} 是士兵，恶魔杀不死他。` };
   if (s.ns?.monk === target) return { kind: 'none', reason: `${seatName(target)} 今晚受到僧侣保护，不会死。` };
   if (t.role === 'mayor' && !malfunction(s, target)) return { kind: 'mayor', reason: `${seatName(target)} 是镇长：你可以让别人替他死，也可以就让他死。` };
+  const sub = roninSub(s, target);
+  if (sub !== null) return { kind: 'kill', reason: `${seatName(target)} 被浪人选中：改由 ${seatLabel(s, sub)} 代替死亡。` };
   return { kind: 'kill', reason: `${seatLabel(s, target)} 死亡。` };
 }
 
@@ -1632,7 +1703,7 @@ function resolveImp(s: GameState, p: { target: number; bounce?: number; starpass
     return;
   }
   if (pv.kind === 'kill') {
-    kill(s, p.target, 'night', '被恶魔杀死');
+    kill(s, roninRedirect(s, p.target), 'night', '被恶魔杀死');
     return;
   }
   if (pv.kind === 'mayor') {

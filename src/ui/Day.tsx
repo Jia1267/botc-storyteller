@@ -26,6 +26,9 @@ import { KlutzPrompt, MoonchildPrompt, PixiePrompt, promptPending } from './Prom
 import { TimerDisplay } from './Timer';
 import { Icon } from './icons';
 import { AddTravellerSheet, ExileSheet } from './Travellers';
+import { HB_DAY, hbDayUse } from '../engine/homebrew';
+import type { HbId } from '../engine/hbRoles';
+import { addLog } from '../engine/core';
 
 
 /** 红唇女郎白天接任后，一直挂在白天页面最上面 */
@@ -71,7 +74,7 @@ function demonDeathWarning(s: GameState, n: number, verb: '被处决了' | '死�
 }
 
 type Panel = 'nom' | 'virgin' | 'slayer' | 'exec' | 'artist' | 'fisherman' | 'savant' | 'amnesiac' | 'mutant' | 'duchess' | 'fear' | 'alsaahir' | 'gossip' | 'tinker' | 'juggler' | 'golem' | 'damsel' | 'puzzle'
-  | 'psycho' | 'vizier' | 'meze' | 'cult' | 'doom' | 'fiddler' | null;
+  | 'psycho' | 'vizier' | 'meze' | 'cult' | 'doom' | 'fiddler' | `hb:${HbId}` | null;
 
 export function DayScreen({ g }: { g: Game }) {
   const s = g.s;
@@ -201,6 +204,7 @@ export function DayScreen({ g }: { g: Game }) {
       {panel === 'alsaahir' && <AlsaahirSheet g={g} onClose={close} />}
       {panel === 'gossip' && <GossipSheet g={g} onClose={close} />}
       {panel === 'tinker' && <TinkerSheet g={g} onClose={close} />}
+      {panel?.startsWith('hb:') && <HbDaySheet g={g} r={panel.slice(3) as HbId} onClose={close} />}
       {panel === 'juggler' && <JugglerSheet g={g} onClose={close} />}
       {panel === 'golem' && <GolemSheet g={g} onClose={close} />}
       {panel === 'damsel' && <DamselSheet g={g} onClose={close} />}
@@ -279,6 +283,10 @@ function DayAbilities({ s, open }: { s: GameState; open: (p: Panel) => void }) {
   if (tinker) items.push(btn('tinker', `让修补匠（${seatName(tinker.n)}）现在死亡`));
   const mutant = s.seats.find((x) => x.alive && x.role === 'mutant');
   if (mutant) items.push(btn('mutant', `畸形秀演员（${seatName(mutant.n)}）说自己是外来者了`));
+  for (const [r, d] of Object.entries(HB_DAY) as [HbId, NonNullable<(typeof HB_DAY)[HbId]>][]) {
+    const x = s.seats.find((y) => y.alive && hasAbility(s, y, r));
+    if (x && (!d.when || d.when(s, x))) items.push(btn(`hb:${r}`, d.label(s, x)));
+  }
   if (s.fabled.includes('doomsayer') && aliveCount(s) >= 4) items.push(btn('doom', '末日预言者：有人公开选择让自己阵营的一人死'));
   if (s.fabled.includes('fiddler') && !s.fiddlerUsed && demonSeat(s)) items.push(btn('fiddler', '小提琴手：恶魔发起对决'));
   if (s.fabled.includes('duchess')) items.push(btn('duchess', s.duchessVisitors.length ? `公爵夫人的拜访者：${s.duchessVisitors.map((n) => `${seatName(n)}`).join('、')}（改）` : '有人来拜访公爵夫人'));
@@ -1969,6 +1977,52 @@ function FiddlerSheet({ g, onClose }: { g: Game; onClose: () => void }) {
         )}
         <button className="btn btn-primary btn-block" disabled={!r.length || demonWins === null} onClick={() => { g.commit((st) => fiddlerDuel(st, d.n, r[0], !!demonWins)); onClose(); }}>
           确认结果
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+/** 中文社区原创角色的白天能力（游歌者、变脸师、送报童……） */
+function HbDaySheet({ g, r, onClose }: { g: Game; r: HbId; onClose: () => void }) {
+  const s = g.s;
+  const d = HB_DAY[r]!;
+  const x = s.seats.find((y) => y.alive && hasAbility(s, y, r))!;
+  const [seats, setSeats] = useState<number[]>([]);
+  const [role, setRole] = useState<RoleId | null>(null);
+  const [text, setText] = useState('');
+  const pool = d.roles?.(s) ?? [];
+  const note = useMemo(() => d.note(s, x), [d, s, x]);
+  const ready = (!d.roles || !!role) && (!d.pick || d.pick.upTo || seats.length === d.pick.n);
+  const blocked = d.pick?.alive ? s.seats.filter((y) => !y.alive).map((y) => y.n) : [];
+  return (
+    <Sheet title={d.label(s, x)} onClose={onClose}>
+      <div className="stack">
+        <p className="dim">{note}</p>
+        {malfunction(s, x.n) && <p className="dim">他现在能力无效（{x.role !== r && !s.gained[x.n] ? `其实是${roleName(x.role)}` : '醉酒或中毒'}）：可以不生效。</p>}
+        {d.pick && <SeatPicker s={s} selected={seats} max={Math.min(d.pick.n, s.count)} onChange={setSeats} disabled={blocked} label={d.pick.upTo ? '他选了谁？（可以不选）' : '他选了谁？'} />}
+        {d.roles && (
+          <div className="role-grid compact">
+            {pool.map((p) => (
+              <button key={p} className="role-chip" style={role === p ? { boxShadow: '0 0 0 2px var(--gold) inset' } : undefined} onClick={() => setRole(p)}>
+                {roleName(p)}
+              </button>
+            ))}
+          </div>
+        )}
+        {d.text && <input className="input" value={text} placeholder={d.text} onChange={(e) => setText(e.target.value)} />}
+        <button
+          className="btn btn-primary btn-block"
+          disabled={!ready}
+          onClick={() => {
+            g.commit((st) => hbDayUse(st, r, x.n, { seats, role, text: text.trim() }, (line) => addLog(st, 'day', line)));
+            onClose();
+          }}
+        >
+          {ready ? '记下来' : '先选完'}
+        </button>
+        <button className="btn btn-outline btn-block" onClick={onClose}>
+          算了
         </button>
       </div>
     </Sheet>

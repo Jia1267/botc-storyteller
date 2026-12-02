@@ -7,21 +7,21 @@ import type { SlotId } from './types';
  * 说书人自己的步骤：爪牙互认/恶魔得知爪牙、说书人的投毒者/鹰身女妖能力（紧跟在对应爪牙后面）。
  */
 export const FIRST_ORDER: SlotId[] = [
-  'dusk', 'kazali', 'apprentice', 'barista', 'bureaucrat', 'thief', 'boffin', 'philosopher', 'alchemist', 'yaggababble', 'minionInfo', 'snitch', 'lunatic', 'summoner', 'demonInfo', 'king',
+  'dusk', 'kazali', 'apprentice', 'barista', 'bureaucrat', 'thief', 'boffin', 'philosopher', 'ladyoflake', 'alchemist', 'yaggababble', 'minionInfo', 'titan', 'snitch', 'lunatic', 'summoner', 'demonInfo', 'king',
   'sailor', 'marionette', 'engineer',
   'preacher', 'lilmonsta', 'lleech', 'poisoner', 'widow', 'courtier', 'wizard', 'snakecharmer', 'godfather', 'organgrinder', 'devilsadvocate', 'eviltwin',
-  'witch', 'cerenovus', 'fearmonger', 'harpy', 'mezepheles', 'pukka', 'pixie', 'huntsman', 'damsel', 'amnesiac', 'washerwoman', 'librarian', 'investigator', 'chef', 'empath', 'fortuneteller',
-  'butler', 'qutler', 'grandmother', 'clockmaker', 'dreamer', 'seamstress', 'steward', 'knight', 'noble', 'balloonist', 'shugenja', 'villageidiot', 'bountyhunter',
-  'nightwatchman', 'cultleader', 'spy', 'ogre', 'highpriestess', 'general', 'chambermaid', 'mathematician', 'dawn',
+  'witch', 'cerenovus', 'fearmonger', 'harpy', 'guodiao', 'codex', 'mezepheles', 'pukka', 'pixie', 'huntsman', 'damsel', 'amnesiac', 'trickortreat', 'washerwoman', 'librarian', 'investigator', 'chef', 'empath', 'fortuneteller', 'yinyang', 'tuner', 'chongming',
+  'butler', 'qutler', 'grandmother', 'clockmaker', 'dreamer', 'seamstress', 'perfumer', 'steward', 'knight', 'noble', 'balloonist', 'shugenja', 'villageidiot', 'bountyhunter',
+  'nightwatchman', 'cultleader', 'spy', 'ogre', 'highpriestess', 'langzhong', 'general', 'chambermaid', 'mathematician', 'dawn',
 ];
 
 export const OTHER_ORDER: SlotId[] = [
-  'dusk', 'duchess', 'cacklejack', 'barista', 'bureaucrat', 'thief', 'harlot', 'bonecollector', 'apprentice', 'philosopher', 'poppygrower', 'sailor', 'engineer', 'preacher', 'poisoner', 'stPoisoner', 'courtier',
-  'innkeeper', 'wizard', 'gambler', 'acrobat', 'snakecharmer', 'monk', 'organgrinder', 'devilsadvocate', 'witch', 'cerenovus', 'pithag',
-  'fearmonger', 'harpy', 'stHarpy', 'mezepheles', 'scarletwoman', 'summoner', 'lunatic', 'exorcist', 'lycanthrope', 'legion', 'imp', 'zombuul', 'pukka', 'shabaloth', 'po', 'fanggu', 'nodashii', 'vortox', 'lordoftyphon',
-  'vigormortis', 'ojo', 'alhadikhia', 'lleech', 'lilmonsta', 'yaggababble', 'kazali', 'assassin', 'godfather', 'gossip', 'hatter', 'barber', 'sweetheart', 'plaguedoctor', 'sage', 'professor',
-  'choirboy', 'huntsman', 'amnesiac', 'farmer', 'tinker', 'moonchild', 'ravenkeeper', 'empath', 'fortuneteller', 'undertaker', 'dreamer', 'flowergirl',
-  'towncrier', 'oracle', 'seamstress', 'juggler', 'balloonist', 'villageidiot', 'king', 'bountyhunter', 'nightwatchman', 'cultleader', 'butler', 'qutler', 'spy', 'highpriestess',
+  'dusk', 'duchess', 'cacklejack', 'barista', 'bureaucrat', 'thief', 'harlot', 'bonecollector', 'apprentice', 'philosopher', 'ladyoflake', 'poppygrower', 'sailor', 'engineer', 'preacher', 'poisoner', 'stPoisoner', 'courtier',
+  'innkeeper', 'wizard', 'gambler', 'zhen', 'trickortreat', 'acrobat', 'snakecharmer', 'monk', 'ronin', 'organgrinder', 'devilsadvocate', 'witch', 'cerenovus', 'pithag',
+  'fearmonger', 'harpy', 'stHarpy', 'codex', 'guodiao', 'headless', 'hypnotist', 'mezepheles', 'scarletwoman', 'summoner', 'lunatic', 'exorcist', 'lycanthrope', 'legion', 'imp', 'zombuul', 'pukka', 'shabaloth', 'po', 'fanggu', 'nodashii', 'vortox', 'lordoftyphon', 'seaborn', 'tyrant', 'bloodymary',
+  'vigormortis', 'ojo', 'alhadikhia', 'lleech', 'lilmonsta', 'yaggababble', 'kazali', 'assassin', 'qingyilou', 'godfather', 'gossip', 'hatter', 'barber', 'sweetheart', 'shaxing', 'jiutuo', 'plaguedoctor', 'sage', 'professor',
+  'choirboy', 'huntsman', 'amnesiac', 'farmer', 'tinker', 'moonchild', 'ravenkeeper', 'bingbi', 'huguan', 'empath', 'bard', 'fortuneteller', 'undertaker', 'zhifu', 'dreamer', 'flowergirl',
+  'towncrier', 'newsboy', 'oracle', 'seamstress', 'perfumer', 'juggler', 'balloonist', 'villageidiot', 'king', 'bountyhunter', 'nightwatchman', 'cultleader', 'butler', 'qutler', 'spy', 'highpriestess', 'langzhong',
   'general', 'chambermaid', 'mathematician', 'riot', 'dawn',
 ];
 
@@ -46,6 +46,9 @@ const ROLE_NIGHTS: Partial<Record<RoleId, Nights>> = {
   boffin: F, wizard: FO, organgrinder: FO, mezepheles: FO,
   ojo: O, lleech: FO, yaggababble: FO, lordoftyphon: O, kazali: FO, riot: O,
   legion: O, summoner: FO, villageidiot: FO, engineer: FO, lycanthrope: O, cultleader: FO,
+  // 中文社区原创角色
+  ladyoflake: FO, bard: O, yinyang: F, zhifu: O, zhen: O, bingbi: O, tuner: F, perfumer: FO, ronin: O, newsboy: O, chongming: F, langzhong: FO, huguan: O,
+  titan: F, shaxing: O, trickortreat: FO, jiutuo: O, codex: FO, guodiao: FO, headless: O, hypnotist: O, qingyilou: O, seaborn: O, bloodymary: O, tyrant: O,
 };
 
 /** 只在第一晚醒的能力（哲学家后来的夜晚获得它们时，当晚马上用） */

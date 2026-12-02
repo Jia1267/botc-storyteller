@@ -1,3 +1,4 @@
+import { HB_ROLES, type HbId } from './hbRoles';
 export type Team = 'townsfolk' | 'outsider' | 'minion' | 'demon' | 'traveller';
 
 export type RoleId =
@@ -32,7 +33,9 @@ export type RoleId =
   // 旅行者
   | 'scapegoat' | 'gunslinger' | 'beggar' | 'bureaucrat' | 'thief'
   | 'apprentice' | 'matron' | 'judge' | 'bishop' | 'voudon' | 'barista' | 'harlot' | 'butcher' | 'bonecollector' | 'deviant'
-  | 'cacklejack' | 'gangster' | 'gnome';
+  | 'cacklejack' | 'gangster' | 'gnome'
+  // 中文社区剧本的原创角色
+  | HbId;
 
 /** 传奇角色：说书人的角色，不发给玩家 */
 export type FabledId =
@@ -1135,7 +1138,10 @@ const F_LIST: FabledDef[] = [
 export const FABLED: Record<FabledId, FabledDef> = Object.fromEntries(F_LIST.map((f) => [f.id, f])) as Record<FabledId, FabledDef>;
 export const FABLED_LIST = F_LIST;
 
-export const ROLES: Record<RoleId, RoleDef> = Object.fromEntries(R.map((r) => [r.id, r])) as Record<RoleId, RoleDef>;
+export const ROLES: Record<RoleId, RoleDef> = Object.fromEntries([...R, ...HB_ROLES].map((r) => [r.id, r])) as Record<RoleId, RoleDef>;
+
+/** 以为自己是善良角色的爪牙：提线木偶、玩偶 */
+export const isPuppet = (r: RoleId) => r === 'marionette' || r === 'doll';
 export const ROLE_LIST = R;
 
 export const TEAM_NAME: Record<Team, string> = {

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ROLES, TEAM_NAME, roleName, type RoleId } from '../engine/roles';
+import { ROLES, TEAM_NAME, isPuppet, roleName, type RoleId } from '../engine/roles';
 import { balance, recommend } from '../engine/balance';
 import {
   aliveNeighbors, believedRole, circleOrder, demonSeat, diedOnDay, seatOf, isDemonSeat, isEvil, isPoisoned, lilMonsta, malfunction, mustLie, scriptOf, seatLabel, seatName,
@@ -10,6 +10,8 @@ import {
   pithagBlock, previewImp, shouldRun, slotActor, slotsFor, type SlotPayload, magicianSeat, poppyActive,
 } from '../engine/flow';
 import { firstNightOnly } from '../engine/nightOrder';
+import { HB_NIGHT, dirLabel, isHb, tyrantBan, type HbEffect } from '../engine/homebrew';
+import type { HbId } from '../engine/hbRoles';
 import { jinxesIn } from '../engine/custom';
 import { DISTRIBUTION } from '../engine/setup';
 import type { Choice } from '../engine/balance';
@@ -143,7 +145,7 @@ function ActorLine({ s, actor, slot }: { s: GameState; actor: Seat; slot: SlotId
   const phones = usePhoneOn(actor.n);
   const flags: ReactNode[] = [];
   if (actor.role === 'drunk') flags.push(<span key="d" className="chip chip-warn">其实是酒鬼：能力无效，可以给假信息</span>);
-  if (actor.role === 'marionette') flags.push(<span key="m" className="chip chip-evil">其实是提线木偶：能力无效，可以给假信息</span>);
+  if (isPuppet(actor.role)) flags.push(<span key="m" className="chip chip-evil">其实是{roleName(actor.role)}：能力无效，可以给假信息</span>);
   if (s.sweetheartDrunk === actor.n) flags.push(<span key="sw" className="chip chip-warn">被心上人弄醉：能力无效，可以给假信息</span>);
   if (s.philoDrunk === actor.n && malfunction(s, actor.n) && !isPoisoned(s, actor.n))
     flags.push(<span key="ph" className="chip chip-warn">哲学家拿了他的能力，他醉酒：能力无效，可以给假信息</span>);
@@ -152,9 +154,9 @@ function ActorLine({ s, actor, slot }: { s: GameState; actor: Seat; slot: SlotId
   if (isPoisoned(s, actor.n)) flags.push(<span key="p" className="chip chip-poison">中毒：能力无效，可以给假信息</span>);
   if (mustLie(s, slot as RoleId) && ROLES[slot as RoleId]) flags.push(<span key="v" className="chip chip-evil">涡流在场：只能给假信息</span>);
   if (!actor.alive && !(actor.role === 'zombuul' && s.zombuulFake))
-    flags.push(<span key="x" className="chip">{actor.death?.night === s.night ? '今晚刚死' : '已死（被亡骨魔杀死，能力还在）'}</span>);
+    flags.push(<span key="x" className="chip">{actor.death?.night === s.night ? '今晚刚死' : isHb(slot) ? '已死（死后的能力）' : '已死（被亡骨魔杀死，能力还在）'}</span>);
   const why =
-    actor.role === 'drunk' || actor.role === 'marionette'
+    actor.role === 'drunk' || isPuppet(actor.role)
       ? `（他以为自己是${roleName(believedRole(s, actor))}）`
       : believedRole(s, actor) === 'alchemist' && slot !== 'alchemist'
         ? `（炼金术士，拥有${roleName(slot as RoleId)}的能力）`
@@ -463,7 +465,7 @@ function SlotBody({ g, s, slot, actor }: { g: Game; s: GameState; slot: SlotId; 
     case 'cacklejack':
       return <CackleStep g={g} s={s} />;
     default:
-      return <SkipStep g={g} />;
+      return isHb(slot) && actor ? <HbStep g={g} s={s} actor={actor} slot={slot} /> : <SkipStep g={g} />;
   }
 }
 
@@ -5271,6 +5273,234 @@ function CackleStep({ g, s }: { g: Game; s: GameState }) {
           </button>
         </BottomBar>
       )}
+    </>
+  );
+}
+
+/* ---------------- 中文社区原创角色（共用一个步骤） ---------------- */
+
+const fxKey = (e: HbEffect) => `${e.what}-${e.seat}`;
+
+function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
+  const spec = HB_NIGHT[slot]!;
+  const done = useDone(g);
+  const ui = useUi();
+  const bad = malfunction(s, actor.n);
+  const [skip, setSkip] = useState(false);
+  const [picks, setPicks] = useState<number[]>([]);
+  const [opt, setOpt] = useState<string | null>(null);
+  const [open, setOpen] = useState<boolean | null>(null);
+  const pickSpec = spec.pick?.(s, actor) ?? null;
+  const opts = spec.opts?.(s, actor) ?? null;
+  const give = spec.give?.(s) ?? [];
+  const knock = !!spec.knock?.(s);
+  const ctx = { s, actor, picks, opt, open, bad };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const sug = useMemo(() => spec.suggest?.(ctx, stepRng(s, 41)) ?? {}, [picks.join(), opt, open, s]);
+  // 说书人改过的信息（null = 用网页的建议）
+  const [gSeats, setGSeats] = useState<number[] | null>(null);
+  const [gRoles, setGRoles] = useState<RoleId[] | null>(null);
+  const [gNum, setGNum] = useState<number | null>(null);
+  const [gYes, setGYes] = useState<boolean | null>(null);
+  const [gText, setGText] = useState('');
+  const [gDir, setGDir] = useState<'left' | 'right' | null>(null);
+  const [fxSet, setFxSet] = useState<Record<string, boolean>>({});
+  const seats = gSeats ?? sug.seats ?? [];
+  const roles = gRoles ?? sug.roles ?? [];
+  const num = gNum ?? sug.number ?? null;
+  const yes = gYes ?? sug.yes ?? null;
+  const dir = gDir ?? sug.dir ?? null;
+  const effects = (spec.effects?.(ctx) ?? []).map((e) => ({ ...e, on: fxSet[fxKey(e)] ?? e.on }));
+  const notify = spec.notify?.(ctx) ?? [];
+  const giveN = spec.giveN ?? 1;
+  const offer = spec.offer ?? 0;
+  const offered = offer ? roles.slice(0, offer) : [];
+  const pickN = pickSpec?.n ?? 0;
+  const upTo = !!pickSpec?.upTo;
+  const usePhone = !spec.noWake && !upTo && !knock && !offer && (!!pickSpec || !!opts);
+  const phone = usePhoneAsk(
+    s,
+    actor.n,
+    {
+      count: pickN,
+      title: roleName(slot),
+      lines: [spec.todo(s, actor)],
+      opts: opts ?? undefined,
+      skip: spec.once ? '今晚不用' : undefined,
+      off: !usePhone,
+    },
+    (xs, a) => {
+      if (a.skip) setSkip(true);
+      setPicks(xs);
+      if (a.opts?.[0]) setOpt(a.opts[0]);
+    },
+  );
+  // 给他的信息
+  const big: string[] = [];
+  if (give.includes('seats') && seats.length) big.push(...seats.map(seatName));
+  if (give.includes('dir') && dir) big.push(dirLabel(dir));
+  if (give.includes('roles') && roles.length) big.push(...roles.map(roleName));
+  if (give.includes('number') && num !== null) big.push(String(num));
+  if (give.includes('yesno') && yes !== null) big.push(yes ? '是' : '否');
+  if (give.includes('text') && gText.trim()) big.push(gText.trim());
+  const card = { title: offer ? '你可以从这些能力里挑一个' : `${roleName(slot)}：你得知`, big: offer ? offered.map(roleName) : big };
+  const phoneItems: PhoneItem[] = [
+    ...((give.length && big.length) || (offer && offered.length) ? [infoTo(actor.n, card)] : []),
+    ...notify.map((x) => infoTo(x.seat, { title: x.title, big: x.big })),
+  ];
+  const send = usePhoneSend(s, skip ? [] : phoneItems);
+  const truth =
+    give.includes('number') && sug.number !== undefined && num !== null
+      ? num === sug.number
+      : give.includes('yesno') && sug.yes !== undefined && yes !== null
+        ? yes === sug.yes
+        : undefined;
+  const pickOk = !pickSpec || upTo || picks.length === pickN;
+  // 调香师：选一名玩家或一个角色，二选一
+  const optOk = !opts && !offer ? true : !!opt || (upTo && picks.length > 0);
+  const knockOk = !knock || !picks.length || open !== null;
+  const pickReady = skip || !!spec.noWake || (pickOk && optOk && knockOk);
+  const giveReady = skip || !give.length || big.length > 0 || give.includes('text');
+  const ready = pickReady && giveReady;
+  const finish = () =>
+    done({
+      kind: 'hb',
+      skip: skip || undefined,
+      picks: skip ? [] : picks,
+      opt: skip ? null : opt,
+      open: skip ? null : open,
+      info: !skip && big.length ? big.join('、') : undefined,
+      truth: skip ? undefined : truth,
+      roles: slot === 'trickortreat' && s.night === 1 ? roles : undefined,
+      effects: skip ? [] : effects,
+    });
+  const disabled = [
+    ...(pickSpec && !pickSpec.self ? [actor.n] : []),
+    ...(pickSpec?.alive ? s.seats.filter((x) => !x.alive).map((x) => x.n) : []),
+  ];
+  const editRoles = (r: RoleId) => {
+    const cur = [...roles];
+    const i = cur.indexOf(r);
+    const max = offer || giveN;
+    if (i >= 0) cur.splice(i, 1);
+    else if (cur.length < max) cur.push(r);
+    else cur.splice(cur.length - 1, 1, r);
+    setGRoles(cur);
+    if (offer && opt && !cur.includes(opt as RoleId)) setOpt(null);
+  };
+  const allRoles = scriptOf(s).roles;
+  const offerPool = allRoles.filter((r) => teamOf(r) === 'townsfolk' || teamOf(r) === 'outsider');
+  const label = ready ? '完成，下一步' : '先把上面选完';
+
+  return (
+    <>
+      {spec.noWake ? <DoBox title="他不醒，你来决定" items={[spec.todo(s, actor)]} /> : phone.on ? phone.view : <DoBox items={[spec.todo(s, actor), sleep]} />}
+      {spec.once && !spec.noWake && (
+        <TwoChoice value={skip ? false : picks.length || opt ? true : null} onChange={(v) => setSkip(!v)} yes="今晚用能力" no="今晚不用" label="今晚用不用能力" />
+      )}
+      {spec.maySkip && <TwoChoice value={skip ? false : yes !== null ? true : null} onChange={(v) => setSkip(!v)} yes={spec.maySkip[0]} no={spec.maySkip[1]} label="这一步要不要做" />}
+      {slot === 'tyrant' && <p className="dim">上一晚死了 {tyrantBan(s)} 个人：今晚不能正好选 {tyrantBan(s)} 个人。</p>}
+      {!skip && offer > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <h3 style={{ margin: 0 }}>给她看的 {offer} 个能力（点角色加上或去掉）</h3>
+          <RoleGrid roles={offerPool} value={null} onPick={editRoles} why={(r) => (roles.includes(r) ? null : '没选')} />
+          <p className="dim">给她看：{offered.map(roleName).join('、') || '还没选'}</p>
+          {offered.length > 0 && (
+            <>
+              <h3 style={{ margin: 0 }}>她挑了哪个？</h3>
+              <RoleGrid roles={offered} value={opt as RoleId | null} onPick={(r) => setOpt(r)} />
+            </>
+          )}
+        </div>
+      )}
+      {!skip && opts && !offer && (
+        <div className="stack" style={{ gap: 6 }}>
+          <h3 style={{ margin: 0 }}>他选了什么？</h3>
+          {opts.length > 2 ? (
+            <RoleGrid roles={opts.map((o) => o.id as RoleId)} value={opt as RoleId | null} onPick={(r) => setOpt(opt === r ? null : r)} />
+          ) : (
+            <TwoChoice value={opt === null ? null : opt === opts[0].id} onChange={(v) => setOpt(v ? opts[0].id : opts[1].id)} yes={opts[0].label} no={opts[1].label} />
+          )}
+        </div>
+      )}
+      {!skip && pickSpec && (
+        <SeatPicker
+          s={s}
+          selected={picks}
+          max={pickN}
+          onChange={setPicks}
+          disabled={disabled}
+          label={`${phone.on ? '他选了谁' : '他指了谁'}？${upTo ? `（最多 ${pickN} 个${slot === 'codex' ? '；被点了不止一次的人在下面勾"死亡"' : ''}）` : pickN > 1 ? `（${pickN} 个）` : ''}`}
+        />
+      )}
+      {!skip && knock && picks.length > 0 && (
+        <Reveal key={picks.join()}>
+          <DoBox title="敲门" items={[wake(picks[0]), '告诉他：有人来敲你的门。问他开不开门（点头开，摇头不开）。', sleep]} />
+          <TwoChoice value={open} onChange={setOpen} yes="开门" no="拒绝开门" label="开不开门" />
+        </Reveal>
+      )}
+      {!skip && sug.note && <p className="dim">{sug.note}</p>}
+      {!skip && give.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <h3 style={{ margin: 0 }}>告诉他{bad ? '（他醉酒/中毒：可以给假的）' : ''}</h3>
+          {give.includes('seats') && <SeatPicker s={s} selected={seats} max={giveN} onChange={setGSeats} label="指给他看的人" />}
+          {give.includes('dir') && <TwoChoice value={dir === null ? null : dir === 'left'} onChange={(v) => setGDir(v ? 'left' : 'right')} yes="左边" no="右边" label="方向" />}
+          {give.includes('roles') && (
+            <>
+              <RoleGrid roles={allRoles} value={null} onPick={editRoles} why={(r) => (roles.includes(r) ? null : '没选')} />
+              <p className="dim">
+                给他看：{roles.map(roleName).join('、') || '还没选'}（点角色加上或去掉，最多 {giveN} 个）
+              </p>
+            </>
+          )}
+          {give.includes('number') && (
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {Array.from({ length: Math.min(8, s.count + 1) }, (_, k) => (
+                <button key={k} className={`btn btn-sm ${num === k ? 'btn-primary' : 'btn-outline'}`} onClick={() => setGNum(k)}>
+                  {k}
+                </button>
+              ))}
+            </div>
+          )}
+          {give.includes('yesno') && <TwoChoice value={yes} onChange={setGYes} yes="是（点头）" no="否（摇头）" label="是或否" />}
+          {give.includes('text') && <input className="input" value={gText} placeholder="你小声告诉他的词（记进本局记录）" onChange={(e) => setGText(e.target.value)} />}
+        </div>
+      )}
+      {!skip && effects.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <h3 style={{ margin: 0 }}>会发生什么（可以改）</h3>
+          {effects.map((e) => (
+            <label key={fxKey(e)} className="row" style={{ gap: 8 }}>
+              <input type="checkbox" checked={e.on} onChange={(ev) => setFxSet({ ...fxSet, [fxKey(e)]: ev.target.checked })} />
+              <span>{e.label}</span>
+            </label>
+          ))}
+          {bad && <p className="dim">他醉酒/中毒：默认不生效，你可以自己决定。</p>}
+          {effects.some((e) => e.what === 'demonKill' && e.on) && (
+            <p className="dim">
+              {effects
+                .filter((e) => e.what === 'demonKill' && e.on)
+                .map((e) => demonKillPreview(s, e.seat).text)
+                .join(' ')}
+            </p>
+          )}
+        </div>
+      )}
+      {!skip && notify.length > 0 && !send.on && (
+        <DoBox
+          title="还要叫醒"
+          items={notify.map((x) => (
+            <>
+              {wake(x.seat)} 点「给 {seatName(x.seat)} 看」：{x.title} {x.big.join('、')}。
+            </>
+          ))}
+        />
+      )}
+      <Tips role={slot} drunk={actor.role === 'drunk'} />
+      <StepBar phone={send.on || phone.on} send={send} wait={phone.wait} ready={ready} label={label} onDone={finish}>
+        {!skip && card.big.length > 0 && <CardButton onClick={() => ui.showCard(card)} />}
+        {!skip && notify.map((x) => <CardButton key={x.seat} label={`给 ${seatName(x.seat)} 看`} onClick={() => ui.showCard({ title: x.title, big: x.big })} />)}
+      </StepBar>
     </>
   );
 }

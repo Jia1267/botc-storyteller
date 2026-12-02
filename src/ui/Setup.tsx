@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AI_DEFAULTS, AI_SCRIPTS } from '../engine/ai';
-import { FABLED, FABLED_LIST, ROLES, TEAM_NAME, isEvilTeam, roleName, type FabledId, type RoleId, type Team } from '../engine/roles';
+import { FABLED, FABLED_LIST, ROLES, TEAM_NAME, isEvilTeam, isPuppet, roleName, type FabledId, type RoleId, type Team } from '../engine/roles';
 import { recommend, setupLabel, balance } from '../engine/balance';
 import { actorFor, addLog, inPlay, isEvil, lilMonsta, scriptOf, seatName } from '../engine/core';
 import { SCRIPTS, SCRIPT_LIST, type ScriptDef, type ScriptId } from '../engine/editions';
@@ -43,7 +43,32 @@ function ScriptStep({ g }: { g: Game }) {
         </div>
         <h2 style={{ fontSize: 22 }}>玩哪个剧本？</h2>
         <div className="choices">
-          {SCRIPT_LIST.map((sc) => (
+          {SCRIPT_LIST.filter((sc) => !sc.community).map((sc) => (
+            <div key={sc.id} className="stack" style={{ gap: 4 }}>
+              <button className="choice" style={{ padding: '14px 16px' }} onClick={() => g.commit((s) => setScript(s, sc.id as ScriptId))}>
+                <div className="top">
+                  <span className="lab" style={{ fontFamily: 'var(--serif)', fontSize: 22 }}>
+                    {sc.name}
+                  </span>
+                  <span className="tag tag-mid">
+                    {sc.min === sc.max ? sc.min : `${sc.min}–${sc.max}`} 人
+                  </span>
+                </div>
+                <span className="why">{sc.blurb}</span>
+                <span className="dim" style={{ fontSize: 13 }}>
+                  {sc.roles.length} 个角色{sc.fabled.length ? ` · 传奇角色：${sc.fabled.map((f) => FABLED[f].name).join('、')}` : ''}
+                </span>
+              </button>
+              <button className="btn btn-outline btn-sm" style={{ alignSelf: 'flex-end' }} onClick={() => setSheet(sc)}>
+                看{sc.name}的剧本图
+              </button>
+            </div>
+          ))}
+        </div>
+        <h2 style={{ fontSize: 22, marginTop: 8 }}>中文社区剧本</h2>
+        <p className="dim">玩家圈子里流行的板子，带了不少原创角色。目前只能真人说书人带（AI 说书人还不支持）；原创角色的处理写在每一步的「这个角色怎么处理」里。</p>
+        <div className="choices">
+          {SCRIPT_LIST.filter((sc) => sc.community).map((sc) => (
             <div key={sc.id} className="stack" style={{ gap: 4 }}>
               <button className="choice" style={{ padding: '14px 16px' }} onClick={() => g.commit((s) => setScript(s, sc.id as ScriptId))}>
                 <div className="top">
@@ -285,7 +310,7 @@ function GodfatherCard({ g }: { g: Game }) {
   const sel = choices.findIndex((c) => c.value === s.godfatherDelta);
   return (
     <div className="card stack" style={{ gap: 8 }}>
-      <h3 style={{ margin: 0 }}>{inPlay(s, 'godfather') ? '教父' : '炼金术士拿到了教父的能力'}：外来者 +1 或 −1</h3>
+      <h3 style={{ margin: 0 }}>{inPlay(s, 'godfather') ? '教父' : inPlay(s, 'headless') ? '无头南瓜骑士' : '炼金术士拿到了教父的能力'}：外来者 +1 或 −1</h3>
       <ChoicePanel s={s} choices={choices} sel={sel} rec={rec} moreLabel="外来者人数" pickedLabel="现在是" onSel={(i) => i >= 0 && g.commit((st) => setGodfatherDelta(st, choices[i].value, defaultRng))} />
     </div>
   );
@@ -325,6 +350,7 @@ function RolePicker({
     if (r === 'balloonist' || current === 'balloonist') return '气球驾驶员会让外来者 +1、镇民 −1，网页会自动调整。';
     if (r === 'godfather' || current === 'godfather' || r === 'alchemist' || current === 'alchemist') return '教父的能力会让外来者 ±1，网页会自动调整。';
     if (r === 'marionette') return '提线木偶会被安排坐在恶魔旁边。';
+    if (r === 'doll') return '玩偶会被安排坐在恶魔旁边。';
     if (r === 'bountyhunter') return '赏金猎人在场时，会有一名镇民变成邪恶。';
     if (r === 'lilmonsta') return '小怪宝没有玩家扮演：原来的恶魔座位会变成一个爪牙。';
     if (current === 'lilmonsta') return '换掉小怪宝：会有一个爪牙座位变成这个恶魔。';
@@ -360,7 +386,7 @@ function SeatsStep({ g, onRules }: { g: Game; onRules: () => void }) {
   const drunk = s.seats.find((x) => x.role === 'drunk');
   const lunatic = s.seats.find((x) => x.role === 'lunatic');
   const amnesiac = s.seats.find((x) => x.role === 'amnesiac');
-  const marionette = s.seats.find((x) => x.role === 'marionette');
+  const marionette = s.seats.find((x) => isPuppet(x.role));
   const alchemist = s.seats.find((x) => x.role === 'alchemist');
   const etf = s.seats.find((x) => !x.traveller && x.alignment === 'evil');
   const ft = actorFor(s, 'fortuneteller');
@@ -424,9 +450,9 @@ function SeatsStep({ g, onRules }: { g: Game; onRules: () => void }) {
         )}
         {marionette && s.marionetteFake && (
           <div className="card">
-            <h3>提线木偶</h3>
+            <h3>{roleName(marionette.role)}</h3>
             <p>
-              {seatName(marionette.n)} 是提线木偶（邪恶），他会以为自己是 <b className="good">【{roleName(s.marionetteFake)}】</b>
+              {seatName(marionette.n)} 是{roleName(marionette.role)}（邪恶），他会以为自己是 <b className="good">【{roleName(s.marionetteFake)}】</b>
             </p>
             <p className="dim">他必须坐在恶魔旁边，网页已经自动安排；你换座位时也会自动调整。</p>
             <button className="btn btn-outline btn-sm" style={{ marginTop: 10 }} onClick={() => setEdit('marionette')}>
@@ -642,7 +668,7 @@ export function MarionetteEdit({ g, onClose }: { g: Game; onClose: () => void })
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 5)), [choices, s]);
   const sel = choices.findIndex((c) => c.value === s.marionetteFake);
   return (
-    <Sheet title="提线木偶以为自己是" onClose={onClose}>
+    <Sheet title={`${s.seats.some((x) => x.role === 'doll') ? '玩偶' : '提线木偶'}以为自己是`} onClose={onClose}>
       <ChoicePanel s={s} choices={choices} sel={sel} rec={rec} defaultOpen moreLabel="其他角色" onSel={(i) => i >= 0 && g.commit((st) => (st.marionetteFake = choices[i].value))} />
     </Sheet>
   );

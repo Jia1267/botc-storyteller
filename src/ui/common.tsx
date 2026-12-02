@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ROLES, TEAM_NAME, isEvilTeam, roleName, type Team } from '../engine/roles';
+import { ROLES, TEAM_NAME, isEvilTeam, isPuppet, roleName, type Team } from '../engine/roles';
 import { balance, leanTag, whyPrefix, type Choice } from '../engine/balance';
 import { believedRole, isEvil, isPoisoned, keepsAbility, philoDrunk, seatOf, seatName } from '../engine/core';
 import type { GameState } from '../engine/types';
@@ -442,6 +442,8 @@ export interface Mark {
 /** 醉酒原因：why 记的是让他醉的角色（或"选了莽夫"） */
 export const drunkWhy = (why: string) => (why === '选了莽夫' || why.startsWith('哲学家') ? why : `被${why}弄醉`);
 
+const hbPoison = (s: GameState, n: number) => s.hb?.poison.find((p) => p.seat === n && p.from <= s.night && s.night <= p.to);
+
 export function seatMarks(s: GameState, n: number): Mark[] {
   const x = seatOf(s, n);
   const out: Mark[] = [];
@@ -449,7 +451,7 @@ export function seatMarks(s: GameState, n: number): Mark[] {
   if (s.voteMods[n]) out.push({ key: 'vote', short: s.voteMods[n] > 0 ? '×3' : '负', text: `今天他的票算 ${s.voteMods[n]} 票` });
   if (x.role === 'drunk') out.push({ key: 'drunk', short: '醉', text: `酒鬼：以为自己是【${roleName(believedRole(s, x))}】`, cls: 'm-drunk' });
   if (x.role === 'lunatic') out.push({ key: 'lunatic', short: '疯', text: `疯子：以为自己是【${roleName(believedRole(s, x))}】`, cls: 'm-drunk' });
-  if (x.role === 'marionette') out.push({ key: 'mario', short: '偶', text: `提线木偶：以为自己是【${roleName(believedRole(s, x))}】`, cls: 'm-evil' });
+  if (isPuppet(x.role)) out.push({ key: 'mario', short: '偶', text: `${roleName(x.role)}：以为自己是【${roleName(believedRole(s, x))}】`, cls: 'm-evil' });
   if (!x.traveller && x.alignment) out.push({ key: 'align', short: x.alignment === 'evil' ? '恶' : '善', text: `阵营是${x.alignment === 'evil' ? '邪恶' : '善良'}的（和角色类型不同）`, cls: x.alignment === 'evil' ? 'm-evil' : undefined });
   if (x.role === 'alchemist' && s.alchemistAbility) out.push({ key: 'alch', short: '炼', text: `拥有【${roleName(s.alchemistAbility)}】的能力` });
   if (x.role === 'zombuul' && s.zombuulFake) out.push({ key: 'zfake', short: '假', text: '僵怖假死中：大家以为他死了，其实还活着', cls: 'm-evil' });
@@ -484,12 +486,16 @@ export function seatMarks(s: GameState, n: number): Mark[] {
                   ? '被舞蛇人换下来：一直中毒'
                   : s.vigor.some((v) => v.poisoned === n)
                     ? '被亡骨魔杀死的爪牙毒了（亡骨魔活着就一直中毒）'
+                    : hbPoison(s, n)
+                      ? `被${hbPoison(s, n)!.why}下毒（${hbPoison(s, n)!.to >= 999 ? '一直中毒' : `到第 ${hbPoison(s, n)!.to} 天黄昏`}）`
                     : s.seats.some((y) => y.role === 'nodashii' && y.alive) && !(s.poison?.seat === n && s.poison.night === s.night)
                       ? '诺-达鲺的邻居镇民：诺-达鲺活着就一直中毒'
                       : '中毒中（今晚和明天白天）',
     });
   if (s.babysitter === n && s.demonChar === 'lilmonsta') out.push({ key: 'baby', short: '宝', text: '正在照看小怪宝（算作恶魔）', cls: 'm-evil' });
   if (s.fearTarget === n && s.seats.some((y) => y.role === 'fearmonger' && y.alive)) out.push({ key: 'fear', short: '惧', text: '恐惧之灵的目标', cls: 'm-evil' });
+  for (const tg of s.hb?.tempGain.filter((y) => y.seat === n && y.from <= s.night + 1 && s.night <= y.to) ?? [])
+    out.push({ key: `tg-${tg.role}`, short: '获', text: `第 ${tg.from} 夜到第 ${tg.to} 天黄昏有【${roleName(tg.role)}】的能力` });
   if (s.gained[n]) out.push({ key: 'gained', short: '获', text: `现在拥有【${roleName(s.gained[n])}】的能力` });
   if (x.role === 'amnesiac' && s.amnesiacAbility) out.push({ key: 'amn', short: '忆', text: `失忆者的能力：像${roleName(s.amnesiacAbility)}一样` });
   if (s.widowInformed === n) out.push({ key: 'wknow', short: '知', text: '知道寡妇在场' });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { msgStatus } from '../room/protocol';
 import { DrunkEdit, LunaticEdit, MarionetteEdit } from './Setup';
-import { ROLES, TEAM_NAME, roleName } from '../engine/roles';
+import { ROLES, TEAM_NAME, isPuppet, roleName } from '../engine/roles';
 import { believedRole, lilMonsta, seatName } from '../engine/core';
 import { dealNext, finishDeal } from '../engine/flow';
 import { dealCard, fakeShown } from './dealCard';
@@ -74,8 +74,8 @@ function DealScreen({ g }: { g: Game }) {
               千万别说漏。
               {seat.role === 'lunatic'
                 ? `他夜里选的人不会死，${lilMonsta(s) ? '爪牙们' : '真恶魔'}会被告知他是谁、选了谁。`
-                : seat.role === 'marionette'
-                  ? `他其实是邪恶的爪牙，但他不知道。第一晚恶魔会被告知他是谁；之后夜里按【${roleName(shown)}】叫醒他，信息可以是假的。`
+                : isPuppet(seat.role)
+                  ? `他其实是邪恶的爪牙，但他不知道。${seat.role === 'marionette' ? '第一晚恶魔会被告知他是谁；' : ''}之后夜里按【${roleName(shown)}】叫醒他，信息可以是假的。`
                   : `之后夜里也按【${roleName(shown)}】叫醒他。`}
             </p>
             {seat.role === 'lunatic' && lilMonsta(s) && <p className="dim">小怪宝在场，按你们的规矩给他看涡流。</p>}
@@ -94,7 +94,7 @@ function DealScreen({ g }: { g: Game }) {
       </div>
       {edit && seat.role === 'drunk' && <DrunkEdit g={g} onClose={() => setEdit(false)} />}
       {edit && seat.role === 'lunatic' && <LunaticEdit g={g} onClose={() => setEdit(false)} />}
-      {edit && seat.role === 'marionette' && <MarionetteEdit g={g} onClose={() => setEdit(false)} />}
+      {edit && isPuppet(seat.role) && <MarionetteEdit g={g} onClose={() => setEdit(false)} />}
       <BottomBar>
         <button className="btn btn-primary btn-block" onClick={show}>
           <Icon name="eye" /> {fake ? `我知道了，给他看【${roleName(shown)}】` : '给他看'}

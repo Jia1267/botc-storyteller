@@ -1,4 +1,4 @@
-import { ROLES, isEvilTeam, roleName, type RoleId, type Team } from './roles';
+import { ROLES, isEvilTeam, isPuppet, roleName, type RoleId, type Team } from './roles';
 import { SCRIPTS, type ScriptDef } from './editions';
 import type { GameState, LogEntry, Seat } from './types';
 
@@ -85,6 +85,8 @@ export function isPoisoned(s: GameState, n: number): boolean {
   if (nd && nd.n !== n && teamOf(seatOf(s, n).role) === 'townsfolk' && townsfolkNeighbors(s, nd.n).includes(n) && !malfunction(s, nd.n)) return true;
   // 亡骨魔杀死的爪牙让一名镇民中毒
   if (s.vigor.some((v) => v.poisoned === n && teamOf(seatOf(s, v.minion).role) === 'minion') && vigorActive(s, n)) return true;
+  // 中文社区角色下的毒（鸩、代号X、蛊雕、无头南瓜骑士……）
+  if (s.hb?.poison.some((p) => p.seat === n && p.from <= s.night && s.night <= p.to)) return true;
   return false;
 }
 
@@ -134,7 +136,7 @@ export function malfunction(s: GameState, n: number): boolean {
   // 咖啡师：今晚到明天黄昏清醒健康
   if (s.baristaPick?.mode === 'sober' && s.baristaPick.seat === n && s.baristaPick.night === s.night) return false;
   return (
-    r === 'drunk' || r === 'marionette' || s.sweetheartDrunk === n || philoDrunk(s, n) || tempDrunk(s, n) || isPoisoned(s, n) || preachedNow(s, n) ||
+    r === 'drunk' || isPuppet(r) || s.sweetheartDrunk === n || philoDrunk(s, n) || tempDrunk(s, n) || isPoisoned(s, n) || preachedNow(s, n) ||
     puzzleDrunkNow(s, n) || (s.viDrunk === n && r === 'villageidiot')
   );
 }
@@ -147,6 +149,7 @@ export function falseWhy(s: GameState, n: number, ability: RoleId | null): strin
   const r = seatOf(s, n).role;
   if (r === 'drunk') return '他其实是酒鬼';
   if (r === 'marionette') return '他其实是提线木偶';
+  if (r === 'doll') return '他其实是玩偶';
   if (isPoisoned(s, n)) return '他中毒了';
   if (s.sweetheartDrunk === n) return '被心上人弄醉';
   if (philoDrunk(s, n)) return '哲学家拿了他的能力，他醉酒';
@@ -196,13 +199,15 @@ export const mustLie = (s: GameState, ability: RoleId) => vortoxActive(s) && tea
 export function wakesAs(s: GameState, st: Seat, r: RoleId): boolean {
   if (st.role === r) return true;
   if (st.role === 'drunk' && s.drunkFake === r) return true;
-  if (st.role === 'marionette' && s.marionetteFake === r) return true;
+  if (isPuppet(st.role) && s.marionetteFake === r) return true;
   // 炼金术士（或以为自己是炼金术士的酒鬼）在那个爪牙的位置醒
   if (s.alchemistAbility === r && believedRole(s, st) === 'alchemist') return true;
   // 科学怪人：恶魔在那个善良角色的位置醒（科学怪人活着且健康）
   if (s.boffinAbility === r && teamOf(st.role) === 'demon' && boffinActive(s)) return true;
   // 隐士：剧本上所有外来者的能力
   if (st.role === 'hermit' && r !== 'hermit' && teamOf(r) === 'outsider' && scriptOf(s).roles.includes(r)) return true;
+  // 变脸师、要糖小孩暂时获得的能力
+  if (s.hb?.tempGain.some((g) => g.seat === st.n && g.role === r && g.from <= s.night && s.night <= g.to)) return true;
   return s.gained[st.n] === r;
 }
 
@@ -226,7 +231,7 @@ export function actorFor(s: GameState, r: RoleId): Seat | undefined {
 export function believedRole(s: GameState, st: Seat): RoleId {
   if (st.role === 'drunk' && s.drunkFake) return s.drunkFake;
   if (st.role === 'lunatic' && s.lunaticFake) return s.lunaticFake;
-  if (st.role === 'marionette' && s.marionetteFake) return s.marionetteFake;
+  if (isPuppet(st.role) && s.marionetteFake) return s.marionetteFake;
   return st.role;
 }
 

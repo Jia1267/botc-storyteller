@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { ROLES, type RoleId } from './roles';
+import { seeded } from './rng';
+import { newGame, randomSetup, refreshSetup, startDeal } from './setup';
+import { completeSlot, currentSlot, dealNext, slotActor } from './flow';
+import { isPoisoned } from './core';
+import { SCRIPT_LIST, type ScriptId } from './editions';
+import { HB_NIGHT, isHb, type HbEffect } from './homebrew';
+import type { GameState } from './types';
+
+function game(script: ScriptId, roles: RoleId[], demonChar: RoleId): GameState {
+  const s = newGame();
+  s.script = script;
+  s.count = roles.length;
+  s.seats = roles.map((r, i) => ({ n: i + 1, role: r, startRole: r, alive: true }));
+  s.demonChar = demonChar;
+  refreshSetup(s, seeded(1));
+  startDeal(s);
+  for (let i = 0; i < s.count; i++) dealNext(s);
+  return s;
+}
+
+/** 走到某一步（中途的步骤都给默认答案；中文社区角色按 effects 默认值） */
+function runTo(s: GameState, stop: (slot: string) => boolean, fx: (slot: string) => HbEffect[] = () => []) {
+  for (let guard = 0; guard < 60; guard++) {
+    const slot = currentSlot(s);
+    if (stop(slot)) return;
+    const a = slotActor(s, slot);
+    const other = s.seats.find((x) => x.alive && x.n !== a?.n)!.n;
+    if (slot === 'dawn') completeSlot(s, { kind: 'none' });
+    else if (isHb(slot)) completeSlot(s, { kind: 'hb', picks: [other], opt: null, open: null, effects: fx(slot) });
+    else if (slot === 'imp' || slot === 'vortox') completeSlot(s, { kind: 'imp', target: other });
+    else completeSlot(s, { kind: 'target', target: other });
+  }
+  throw new Error('没走到');
+}
+
+describe('中文社区剧本', () => {
+  const community = SCRIPT_LIST.filter((x) => x.community);
+
+  it('8 个剧本都在，角色都做好了，夜晚顺序包含所有会醒的原创角色', () => {
+    expect(community.length).toBe(8);
+    for (const sc of community) {
+      expect(sc.roles.length).toBeGreaterThanOrEqual(21);
+      for (const r of sc.roles) expect(ROLES[r], `${sc.name} ${r}`).toBeTruthy();
+      for (const r of sc.roles.filter(isHb)) {
+        const sp = HB_NIGHT[r];
+        if (sp?.first) expect(sc.firstNight, `${sc.name} ${r}`).toContain(r);
+        if (sp?.other) expect(sc.otherNights, `${sc.name} ${r}`).toContain(r);
+      }
+    }
+  });
+
+  it('一键配板：每个人数都配得出来，人数对得上', () => {
+    for (const sc of community)
+      for (let n = sc.min; n <= sc.max; n++)
+        for (let k = 0; k < 5; k++) {
+          const r = randomSetup(sc.id as ScriptId, n, seeded(n * 31 + k));
+          expect(r.roles.length, `${sc.name} ${n}`).toBe(n);
+          // 海之子：没有爪牙
+          if (r.demonChar === 'seaborn') expect(r.roles.filter((x) => ROLES[x].team === 'minion').length).toBe(0);
+        }
+  });
+
+  it('无头南瓜骑士：开门就死，拒绝就中毒到明天黄昏', () => {
+    const s = game('halloween', ['washerwoman', 'chef', 'empath', 'dreamer', 'trickortreat', 'headless', 'imp'], 'imp');
+    runTo(s, (x) => x === 'dawn');
+    completeSlot(s, { kind: 'none' });
+    // 进入第二夜：直接构造（白天流程不在这里测）
+    s.phase = 'night';
+    s.night = 2;
+    s.ns = { slot: -1, doneActors: [], deaths: [], monk: null, woke: [], lunaticPick: null };
+    runTo(s, (x) => x === 'headless');
+    completeSlot(s, { kind: 'hb', picks: [1], opt: null, open: false, effects: [{ seat: 1, what: 'poison', on: true, label: '' }] });
+    expect(isPoisoned(s, 1)).toBe(true);
+    s.night = 3;
+    expect(isPoisoned(s, 1)).toBe(false);
+  });
+
+  it('浪人：恶魔正好杀他选的人，改由爪牙代替', () => {
+    const s = game('babybus', ['ronin', 'empath', 'tuner', 'oracle', 'drunk', 'baron', 'imp'], 'imp');
+    runTo(s, (x) => x === 'dawn');
+    completeSlot(s, { kind: 'none' });
+    s.phase = 'night';
+    s.night = 2;
+    s.ns = { slot: -1, doneActors: [], deaths: [], monk: null, woke: [], lunaticPick: null };
+    runTo(s, (x) => x === 'ronin');
+    completeSlot(s, { kind: 'hb', picks: [2], opt: null, open: null, effects: [] });
+    runTo(s, (x) => x === 'imp');
+    completeSlot(s, { kind: 'imp', target: 2 });
+    expect(s.seats[1].alive).toBe(true);
+    expect(s.seats[5].alive).toBe(false);
+    expect(s.seats[0].used).toBe(false);
+  });
+
+  it('泰坦第一晚变成邪恶', () => {
+    const s = game('beach', ['librarian', 'noble', 'pixie', 'fortuneteller', 'titan', 'witch', 'fanggu'], 'fanggu');
+    runTo(s, (x) => x === 'titan');
+    completeSlot(s, { kind: 'hb', picks: [], opt: null, open: null, effects: [{ seat: 5, what: 'evil', on: true, label: '' }] });
+    expect(s.seats[4].alignment).toBe('evil');
+  });
+});

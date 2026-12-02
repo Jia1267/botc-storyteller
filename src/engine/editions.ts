@@ -2,7 +2,8 @@ import type { FabledId, RoleId } from './roles';
 import type { SlotId } from './types';
 import { nightsFor, withTravellerSlots } from './nightOrder';
 
-export type ScriptId = 'tb' | 'bmr' | 'alvsal' | 'spooky' | 'whispers' | 'sunset' | 'sv';
+export type ScriptId = 'tb' | 'bmr' | 'alvsal' | 'spooky' | 'whispers' | 'sunset' | 'sv'
+  | 'beach' | 'firstsight' | 'flowers' | 'jiangcheng' | 'halloween' | 'babybus' | 'orange' | 'nightfall';
 
 /** 一个剧本 = 角色表 + 夜晚顺序 */
 export interface ScriptDef {
@@ -25,6 +26,8 @@ export interface ScriptDef {
    * （不动一键配板：按角色强弱往偏邪恶挑会让男爵几乎每局都在、投毒者几乎消失）
    */
   evilBoost?: number;
+  /** 中文社区玩家做的剧本（选剧本页单独一组；暂时只给真人说书人用） */
+  community?: boolean;
 }
 
 const SV_ROLES: RoleId[] = [
@@ -153,6 +156,102 @@ export const SCRIPTS: Record<ScriptId, ScriptDef> = {
     fabled: [],
     ...nightsFor(SV_ROLES),
   },
+  beach: {
+    id: 'beach',
+    name: '沙滩之子',
+    min: 7,
+    max: 15,
+    blurb: '海之子没有爪牙、外来者成群；泰坦可能占了爪牙的位置，代号X在某一夜一次毒倒一片。',
+    roles: ['librarian', 'noble', 'pixie', 'fortuneteller', 'villageidiot', 'balloonist', 'general', 'highpriestess', 'ladyoflake', 'towncrier', 'bard', 'riddler', 'alchemist', 'atheist', 'drunk', 'mutant', 'damsel', 'titan', 'harpy', 'witch', 'cerenovus', 'godfather', 'codex', 'fanggu', 'vigormortis', 'lilmonsta', 'seaborn'],
+    fabled: [],
+    ...nightsFor(['librarian', 'noble', 'pixie', 'fortuneteller', 'villageidiot', 'balloonist', 'general', 'highpriestess', 'ladyoflake', 'towncrier', 'bard', 'riddler', 'alchemist', 'atheist', 'drunk', 'mutant', 'damsel', 'titan', 'harpy', 'witch', 'cerenovus', 'godfather', 'codex', 'fanggu', 'vigormortis', 'lilmonsta', 'seaborn'], []),
+    image: 'beach.jpg',
+    community: true,
+  },
+  firstsight: {
+    id: 'firstsight',
+    name: '只若初见',
+    min: 7,
+    max: 15,
+    blurb: '公主、茶艺师护着好人，痢蛭和限让镇民成片中毒；解谜大师和食人魔把阵营搅乱。',
+    roles: ['investigator', 'grandmother', 'fortuneteller', 'sailor', 'chambermaid', 'monk', 'gambler', 'seamstress', 'princess', 'fisherman', 'alsaahir', 'tealady', 'farmer', 'recluse', 'moonchild', 'puzzlemaster', 'ogre', 'devilsadvocate', 'assassin', 'xaan', 'marionette', 'psychopath', 'imp', 'lleech'],
+    fabled: [],
+    ...nightsFor(['investigator', 'grandmother', 'fortuneteller', 'sailor', 'chambermaid', 'monk', 'gambler', 'seamstress', 'princess', 'fisherman', 'alsaahir', 'tealady', 'farmer', 'recluse', 'moonchild', 'puzzlemaster', 'ogre', 'devilsadvocate', 'assassin', 'xaan', 'marionette', 'psychopath', 'imp', 'lleech'], []),
+    image: 'firstsight.jpg',
+    community: true,
+  },
+  flowers: {
+    id: 'flowers',
+    name: '葬花深处',
+    min: 7,
+    max: 15,
+    blurb: '恶魔珀可以攒刀；鸩能毒死镇民，秉笔、知府死后或每晚给阵营线索，煞星死了可能拖走邻座。',
+    roles: ['grandmother', 'yinyang', 'sailor', 'villageidiot', 'gambler', 'innkeeper', 'flowergirl', 'zhifu', 'philosopher', 'zhen', 'gossip', 'ravenkeeper', 'bingbi', 'goon', 'sweetheart', 'mutant', 'drunk', 'shaxing', 'devilsadvocate', 'godfather', 'cerenovus', 'assassin', 'guodiao', 'po'],
+    fabled: ['stormcatcher'],
+    ...nightsFor(['grandmother', 'yinyang', 'sailor', 'villageidiot', 'gambler', 'innkeeper', 'flowergirl', 'zhifu', 'philosopher', 'zhen', 'gossip', 'ravenkeeper', 'bingbi', 'goon', 'sweetheart', 'mutant', 'drunk', 'shaxing', 'devilsadvocate', 'godfather', 'cerenovus', 'assassin', 'guodiao', 'po'], ['stormcatcher']),
+    image: 'flowers.jpg',
+    community: true,
+  },
+  jiangcheng: {
+    id: 'jiangcheng',
+    name: '江城·决',
+    min: 7,
+    max: 15,
+    blurb: '四种恶魔轮番上阵，涡流让镇民信息全假；变脸师每天可以换一个能力。',
+    roles: ['chef', 'investigator', 'grandmother', 'empath', 'fortuneteller', 'dreamer', 'monk', 'gambler', 'oracle', 'seamstress', 'facechanger', 'artist', 'virgin', 'drunk', 'recluse', 'mutant', 'moonchild', 'scarletwoman', 'godfather', 'cerenovus', 'widow', 'imp', 'vigormortis', 'vortox', 'nodashii'],
+    fabled: [],
+    ...nightsFor(['chef', 'investigator', 'grandmother', 'empath', 'fortuneteller', 'dreamer', 'monk', 'gambler', 'oracle', 'seamstress', 'facechanger', 'artist', 'virgin', 'drunk', 'recluse', 'mutant', 'moonchild', 'scarletwoman', 'godfather', 'cerenovus', 'widow', 'imp', 'vigormortis', 'vortox', 'nodashii'], []),
+    image: 'jiangcheng.jpg',
+    community: true,
+  },
+  halloween: {
+    id: 'halloween',
+    name: '万圣访客',
+    min: 7,
+    max: 15,
+    blurb: '夜里有人来敲门：开不开门决定生死；要糖小孩到处讨能力，血腥玛丽喊出名字就换人当恶魔。',
+    roles: ['washerwoman', 'chef', 'clockmaker', 'empath', 'dreamer', 'balloonist', 'innkeeper', 'undertaker', 'oracle', 'seamstress', 'professor', 'ravenkeeper', 'cannibal', 'trickortreat', 'headless', 'hypnotist', 'assassin', 'poisoner', 'imp', 'nodashii', 'bloodymary'],
+    fabled: ['spiritofivory'],
+    ...nightsFor(['washerwoman', 'chef', 'clockmaker', 'empath', 'dreamer', 'balloonist', 'innkeeper', 'undertaker', 'oracle', 'seamstress', 'professor', 'ravenkeeper', 'cannibal', 'trickortreat', 'headless', 'hypnotist', 'assassin', 'poisoner', 'imp', 'nodashii', 'bloodymary'], ['spiritofivory']),
+    image: 'halloween.jpg',
+    community: true,
+  },
+  babybus: {
+    id: 'babybus',
+    name: '宝宝巴士',
+    min: 5,
+    max: 15,
+    blurb: '玩偶以为自己是好人；调音师、调香师、送报童给出各种小道消息，浪人能替人挡刀。',
+    roles: ['truelover', 'tuner', 'shugenja', 'empath', 'fortuneteller', 'oracle', 'perfumer', 'ronin', 'artist', 'newsboy', 'alsaahir', 'sage', 'silversmith', 'seamstress', 'klutz', 'snitch', 'drunk', 'ogre', 'scarletwoman', 'doll', 'baron', 'goblin', 'imp', 'vortox'],
+    fabled: ['angel'],
+    ...nightsFor(['truelover', 'tuner', 'shugenja', 'empath', 'fortuneteller', 'oracle', 'perfumer', 'ronin', 'artist', 'newsboy', 'alsaahir', 'sage', 'silversmith', 'seamstress', 'klutz', 'snitch', 'drunk', 'ogre', 'scarletwoman', 'doll', 'baron', 'goblin', 'imp', 'vortox'], ['angel']),
+    image: 'babybus.jpg',
+    community: true,
+  },
+  orange: {
+    id: 'orange',
+    name: '橙意满满',
+    min: 7,
+    max: 15,
+    blurb: '暴君每晚可能杀两个人，卡扎力自己挑爪牙；青衣楼被处决后夜夜杀人，酒托死了让邻座醉倒。',
+    roles: ['grandmother', 'noble', 'tuner', 'chongming', 'empath', 'fortuneteller', 'langzhong', 'monk', 'gambler', 'oracle', 'philosopher', 'banshee', 'huguan', 'moonchild', 'jiutuo', 'ogre', 'hermit', 'scarletwoman', 'poisoner', 'godfather', 'marionette', 'qingyilou', 'nodashii', 'kazali', 'tyrant'],
+    fabled: ['spiritofivory'],
+    ...nightsFor(['grandmother', 'noble', 'tuner', 'chongming', 'empath', 'fortuneteller', 'langzhong', 'monk', 'gambler', 'oracle', 'philosopher', 'banshee', 'huguan', 'moonchild', 'jiutuo', 'ogre', 'hermit', 'scarletwoman', 'poisoner', 'godfather', 'marionette', 'qingyilou', 'nodashii', 'kazali', 'tyrant'], ['spiritofivory']),
+    image: 'orange.jpg',
+    community: true,
+  },
+  nightfall: {
+    id: 'nightfall',
+    name: '夜幕降临',
+    min: 7,
+    max: 15,
+    blurb: '暗流涌动的进阶版：小恶魔和涡流二选一，刺客、精神病患者、魔鬼代言人让白天和夜里都更乱。',
+    roles: ['alchemist', 'washerwoman', 'chef', 'fortuneteller', 'monk', 'gambler', 'towncrier', 'seamstress', 'fisherman', 'slayer', 'undertaker', 'ravenkeeper', 'soldier', 'saint', 'mutant', 'klutz', 'moonchild', 'assassin', 'scarletwoman', 'devilsadvocate', 'godfather', 'psychopath', 'imp', 'vortox'],
+    fabled: [],
+    ...nightsFor(['alchemist', 'washerwoman', 'chef', 'fortuneteller', 'monk', 'gambler', 'towncrier', 'seamstress', 'fisherman', 'slayer', 'undertaker', 'ravenkeeper', 'soldier', 'saint', 'mutant', 'klutz', 'moonchild', 'assassin', 'scarletwoman', 'devilsadvocate', 'godfather', 'psychopath', 'imp', 'vortox'], []),
+    image: 'nightfall.jpg',
+    community: true,
+  },
 };
 
 // 手写顺序的剧本补上新加的旅行者步骤（没人当这个旅行者就自动跳过）
@@ -161,4 +260,7 @@ for (const sc of Object.values(SCRIPTS)) {
   sc.otherNights = withTravellerSlots(sc.otherNights, false);
 }
 
-export const SCRIPT_LIST: ScriptDef[] = [SCRIPTS.tb, SCRIPTS.bmr, SCRIPTS.sv, SCRIPTS.alvsal, SCRIPTS.spooky, SCRIPTS.whispers, SCRIPTS.sunset];
+export const SCRIPT_LIST: ScriptDef[] = [
+  SCRIPTS.tb, SCRIPTS.bmr, SCRIPTS.sv, SCRIPTS.alvsal, SCRIPTS.spooky, SCRIPTS.whispers, SCRIPTS.sunset,
+  SCRIPTS.nightfall, SCRIPTS.firstsight, SCRIPTS.jiangcheng, SCRIPTS.babybus, SCRIPTS.halloween, SCRIPTS.orange, SCRIPTS.flowers, SCRIPTS.beach,
+];

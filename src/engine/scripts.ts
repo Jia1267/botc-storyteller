@@ -1,10 +1,12 @@
 import { seatName } from './core';
 import type { SlotId } from './types';
+import { HB_ROLES, type HbId } from './hbRoles';
 
 /** 一步的台词：simple = 简洁标准，atmo = 氛围旁白 */
 type Lines = { simple: string[]; atmo: string[] };
 
 export const SLOT_TITLE: Record<SlotId, string> = {
+  ...(Object.fromEntries(HB_ROLES.map((r) => [r.id, r.name])) as Record<HbId, string>),
   dusk: '入夜',
   minionInfo: '爪牙互认',
   demonInfo: '恶魔得知爪牙与伪装',

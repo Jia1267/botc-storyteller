@@ -178,7 +178,7 @@ const roleText = (x: Seat) => (x.startRole !== x.role ? `${roleName(x.startRole)
 function seatNote(s: GameState, x: Seat): string {
   if (x.role === 'drunk' && s.drunkFake) return `以为是${roleName(s.drunkFake)}`;
   if (x.role === 'lunatic' && s.lunaticFake) return `以为是${roleName(s.lunaticFake)}`;
-  if (x.role === 'marionette' && s.marionetteFake) return `以为是${roleName(s.marionetteFake)}`;
+  if ((x.role === 'marionette' || x.role === 'doll') && s.marionetteFake) return `以为是${roleName(s.marionetteFake)}`;
   if (x.traveller) return `旅行者，${x.traveller.alignment === 'evil' ? '邪恶' : '善良'}`;
   if (x.alignment) return `${x.alignment === 'evil' ? '邪恶' : '善良'}阵营`;
   return '';

@@ -1,5 +1,7 @@
 import type { FabledId, RoleId, Team } from './roles';
 import type { ScriptDef, ScriptId } from './editions';
+import type { HbId } from './hbRoles';
+import type { HbState } from './homebrew';
 
 export interface Seat {
   /** 座位号，从 1 开始，顺时针 */
@@ -43,7 +45,9 @@ export type SlotId =
   | 'preacher' | 'poppygrower' | 'huntsman' | 'damsel' | 'snitch' | 'ogre' | 'hatter' | 'qutler'
   | 'boffin' | 'wizard' | 'organgrinder' | 'mezepheles' | 'ojo' | 'lleech' | 'yaggababble' | 'lordoftyphon' | 'kazali' | 'riot'
   | 'legion' | 'summoner' | 'villageidiot' | 'engineer' | 'lycanthrope' | 'cultleader'
-  | 'apprentice' | 'barista' | 'harlot' | 'bonecollector' | 'cacklejack';
+  | 'apprentice' | 'barista' | 'harlot' | 'bonecollector' | 'cacklejack'
+  // 中文社区剧本的原创角色
+  | HbId;
 
 export interface NightState {
   /** 当前所在的夜晚顺序位置 */
@@ -188,6 +192,8 @@ export interface GameState {
   alsaahirDay: number;
   /** 醉酒到黄昏（水手、旅店老板、侍臣、吟游诗人、莽夫）：第 from 夜到第 to 天（第 N 天跟在第 N 夜后面） */
   tempDrunk: { seat: number; from: number; to: number; why: string }[];
+  /** 中文社区原创角色的状态 */
+  hb: HbState;
   /** 祖母的孙子 */
   grandchild: number | null;
   /** 普卡现在毒着的人（下一次普卡行动时死） */
