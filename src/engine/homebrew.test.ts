@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ROLES, type RoleId } from './roles';
 import { seeded } from './rng';
 import { newGame, randomSetup, refreshSetup, startDeal } from './setup';
-import { completeSlot, currentSlot, dealNext, slotActor } from './flow';
+import { completeSlot, currentSlot, dealNext, golemNominates, previewSlayer, slotActor } from './flow';
+import { balloonistChoices } from './info';
 import { isPoisoned, lookEvil, tempDrunk } from './core';
 import { SCRIPT_LIST, type ScriptId } from './editions';
 import { HB_DAY, HB_NIGHT, hbDayUse, isHb, type HbEffect } from './homebrew';
@@ -152,6 +153,26 @@ describe('中文社区剧本', () => {
     expect(s.seats[6].alive).toBe(false);
     expect(s.seats[5].role).toBe('bloodymary');
     expect(d.when!(s, s.seats[5])).toBe(false);
+  });
+
+  it('要糖小孩得知的是恶魔：猎手和魔像都可以把他当成恶魔', () => {
+    const s = game('halloween', ['slayer', 'golem', 'empath', 'dreamer', 'trickortreat', 'headless', 'imp'], 'imp');
+    s.hb = { ...s.hb!, trick: { tf: 'chef', evil: 'imp' } };
+    const pv = previewSlayer(s, 1, 5);
+    expect(pv.askTwist).toBe('recluseDemon');
+    expect(pv.reason).toContain('要糖小孩');
+    golemNominates(s, 2, 5, true);
+    expect(s.seats[4].alive).toBe(true);
+    s.hb = { ...s.hb!, trick: { tf: 'chef', evil: 'headless' } };
+    expect(previewSlayer(s, 1, 5).askTwist).toBeUndefined();
+  });
+
+  it('气球驾驶员可以把要糖小孩当作爪牙指出', () => {
+    const s = game('halloween', ['balloonist', 'chef', 'empath', 'dreamer', 'trickortreat', 'headless', 'imp'], 'imp');
+    s.hb = { ...s.hb!, trick: { tf: 'chef', evil: 'headless' } };
+    const cs = balloonistChoices(s, 1, seeded(2));
+    expect(cs.find((c) => c.key === 'look-minion')?.value).toEqual({ seat: 5, team: 'minion' });
+    expect(cs.find((c) => c.key === 'look-demon')).toBeUndefined();
   });
 
   it('配板说明写出改人数的原创角色', () => {

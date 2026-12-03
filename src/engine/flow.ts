@@ -1,7 +1,7 @@
 import { ROLES, isEvilTeam, isPuppet, roleName, type RoleId, type Team } from './roles';
 import {
   abilityAlive, addLog, aliveCount, aliveVoters, boneRegained, deathShield, demonCause, drunkOrPoisoned, preachedNow, demonSeat, diedOnDay, hasAbility, inPlay, isDemonSeat, isEvil, isPoisoned, kill, lilMonsta,
-  malfunction, scriptOf, seatLabel, seatOf, teamOf, vortoxActive, wakesAs, seatName, falseWhy,
+  malfunction, scriptOf, seatLabel, seatOf, teamOf, vortoxActive, wakesAs, seatName, falseWhy, lookDemon, lookEvil,
 } from './core';
 import { firstNightOnly } from './nightOrder';
 import { balloonRemaining, killPreview, pairLabel, scarletCanTakeOver, type PairInfo } from './info';
@@ -400,7 +400,7 @@ export type SlotPayload =
   | { kind: 'plague'; ability: RoleId; to?: number; baron?: { seat: number; role: RoleId }[]; marionette?: number }
   | { kind: 'sailor'; target: number; drunk: number }
   | { kind: 'innkeeper'; picks: [number, number]; drunk: number }
-  | { kind: 'gambler'; target: number; role: RoleId }
+  | { kind: 'gambler'; target: number; role: RoleId; asRight?: boolean }
   | { kind: 'grandmother'; seat: number; role: RoleId; truth: boolean }
   | { kind: 'courtier'; role: RoleId | null }
   | { kind: 'shabaloth'; picks: number[]; revive: number | null }
@@ -959,8 +959,9 @@ export function completeSlot(s: GameState, p: SlotPayload) {
       break;
     case 'gambler':
       if (p.kind === 'gambler') {
-        const right = seatOf(s, p.target).role === p.role;
-        addLog(s, 'night', `赌徒 ${who} 猜 ${seatName(p.target)} 是【${roleName(p.role)}】：${right ? '猜对了' : '猜错了'}`);
+        const real = seatOf(s, p.target).role === p.role;
+        const right = real || !!p.asRight;
+        addLog(s, 'night', `赌徒 ${who} 猜 ${seatName(p.target)} 是【${roleName(p.role)}】：${real ? '猜对了' : right ? '没猜中，但说书人把他当作这个角色，算猜对' : '猜错了'}`);
         if (!right && !malfunction(s, actor!.n)) kill(s, actor!.n, 'night', '赌徒猜错了');
       }
       break;
@@ -1972,7 +1973,7 @@ export function previewSlayer(s: GameState, shooter: number, target: number): Da
       ? { applies: true, swTakeover: sw.n, reason: `${seatName(target)} 是恶魔：他死亡。但红唇女郎（${seatName(sw.n)}）会立刻接任成为新恶魔，游戏继续！` }
       : { applies: true, reason: `${seatName(target)} 是恶魔：他死亡！善良获胜。` };
   }
-  if (t.role === 'recluse') return { applies: false, reason: '目标是陌客：你可以决定把他当成恶魔（他会死）。', askTwist: 'recluseDemon' };
+  if (lookDemon(s, t)) return { applies: false, reason: `目标是${lookEvil(s, t)!.who}：你可以决定把他当成恶魔（他会死）。`, askTwist: 'recluseDemon' };
   return { applies: false, reason: `${seatName(target)} 不是恶魔：什么都不会发生，子弹用掉。` };
 }
 
@@ -2117,7 +2118,7 @@ export function golemNominates(s: GameState, golemN: number, nominee: number, re
   const gm = seatOf(s, golemN);
   gm.used = true;
   const x = seatOf(s, nominee);
-  const demon = isDemonSeat(s, nominee) || (x.role === 'recluse' && recluseAsDemon);
+  const demon = isDemonSeat(s, nominee) || (lookDemon(s, x) && recluseAsDemon);
   addLog(s, 'day', `魔像（${seatName(golemN)}）提名了 ${seatName(nominee)}`);
   if (malfunction(s, golemN)) addLog(s, 'day', '魔像中毒/醉酒：什么都没有发生');
   else if (demon) addLog(s, 'day', '被提名的是恶魔：什么都没有发生，照常投票');

@@ -3,7 +3,7 @@ import { FABLED, ROLES, roleName, type RoleId } from '../engine/roles';
 import { balance, recommend, type Choice } from '../engine/balance';
 import {
   actorFor, aliveCount, aliveVoters, demonSeat, hasAbility, isDemonSeat, isEvil, isTraveller, lilMonsta, malfunction, scriptOf, seatOf, teamOf,
-  vortoxActive, seatName, seatLabel, townsfolkNeighbors, philoDrunk, aliveNeighbors,
+  vortoxActive, seatName, seatLabel, townsfolkNeighbors, philoDrunk, aliveNeighbors, lookDemon, lookEvil,
 } from '../engine/core';
 import {
   LEVIATHAN_DAYS, advocateSaves, alsaahirCorrect, alsaahirGuess, execute, pacifistCanSave, setGossip, tinkerDies, fearPreview, fearmongerAsk, fearmongerNominates, finishDay, goblinAsk,
@@ -991,14 +991,15 @@ function BeggarSheet({ g, beggarN, onClose }: { g: Game; beggarN: number; onClos
   const s = g.s;
   const [t, setT] = useState<number[]>([]);
   const d = t.length ? seatOf(s, t[0]) : null;
-  const twist = d && (d.role === 'spy' || d.role === 'recluse');
+  const look = d ? lookEvil(s, d) : null;
+  const twist = d && (d.role === 'spy' || !!look);
   return (
     <Sheet title={`乞丐（${seatName(beggarN)}）拿到了投票标记`} onClose={onClose}>
       <div className="stack">
         <p className="dim">乞丐只能用别人给的投票标记投票。死人把自己的投票标记给他，就用掉了自己最后一票；乞丐会私下得知这个死人的阵营。</p>
         <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={s.seats.filter((x) => x.alive).map((x) => x.n)} label="哪个死人给的？" />
         {d && <SayBox title="小声告诉乞丐" lines={[`${seatName(d.n)} 是${isEvil(d) ? '邪恶' : '善良'}的。`]} />}
-        {twist && <p className="dim">他是{roleName(d!.role)}：也可以说成另一个阵营。</p>}
+        {twist && <p className="dim">他是{look ? look.who : '间谍'}：也可以说成另一个阵营（规则允许）。</p>}
         <button className="btn btn-primary btn-block" disabled={!d} onClick={() => { g.commit((st) => { beggarLearns(st, beggarN, d!.n); }); onClose(); }}>
           说完了
         </button>
@@ -1245,7 +1246,7 @@ function AlsaahirSheet({ g, onClose }: { g: Game; onClose: () => void }) {
   const verdict = override ?? correct;
   const bad = malfunction(s, a.n);
   const real = (t: 'minion' | 'demon') => s.seats.filter((x) => !x.traveller && teamOf(x.role) === t).map((x) => seatName(x.n)).join('、') || '无';
-  const twist = s.seats.some((x) => x.role === 'spy' || x.role === 'recluse');
+  const twist = s.seats.some((x) => x.role === 'spy' || !!lookEvil(s, x));
   return (
     <Sheet title={`戏法师（${seatName(a.n)}）公开猜测`} onClose={onClose}>
       <div className="stack">
@@ -1260,7 +1261,7 @@ function AlsaahirSheet({ g, onClose }: { g: Game; onClose: () => void }) {
         </div>
         {twist && d.length > 0 && (
           <div className="stack" style={{ gap: 6 }}>
-            <p className="dim">场上有间谍/陌客：间谍可以不算爪牙，陌客可以被当成爪牙或恶魔。你可以改判：</p>
+            <p className="dim">场上有间谍，或有可以被当作邪恶的人（陌客、要糖小孩、被蛊雕选中的人）：间谍可以不算爪牙，后几种可以被当成爪牙或恶魔。你可以改判：</p>
             <TwoChoice value={verdict} onChange={setOverride} yes="算他猜对" no="算他猜错" />
           </div>
         )}
@@ -1509,7 +1510,7 @@ function JugglerSheet({ g, onClose }: { g: Game; onClose: () => void }) {
   const real = jugglerCount(s, guesses);
   const [override, setOverride] = useState<number | null>(null);
   const correct = override ?? real;
-  const twist = guesses.some((x) => ['spy', 'recluse'].includes(seatOf(s, x.seat).role));
+  const twist = guesses.some((x) => seatOf(s, x.seat).role === 'spy' || !!lookEvil(s, seatOf(s, x.seat)));
   const add = (r: RoleId) => {
     if (!seat.length || guesses.length >= 5) return;
     setGuesses([...guesses, { seat: seat[0], role: r }]);
@@ -1553,7 +1554,7 @@ function JugglerSheet({ g, onClose }: { g: Game; onClose: () => void }) {
           <b>猜对 {correct} 个</b>
           {twist && (
             <div className="stack" style={{ gap: 6, marginTop: 8 }}>
-              <p className="dim">他猜到了间谍/陌客：他们可以被当成别的角色，你可以改判猜对的个数。</p>
+              <p className="dim">他猜到了间谍，或可以被当作邪恶的人（陌客、要糖小孩、被蛊雕选中的人）：他们可以被当成别的角色，你可以改判猜对的个数。</p>
               <div className="row">
                 {Array.from({ length: guesses.length + 1 }, (_, n) => (
                   <button key={n} className={`btn btn-sm ${n === correct ? 'btn-primary' : 'btn-outline'}`} onClick={() => setOverride(n)}>
@@ -1613,13 +1614,15 @@ function GolemSheet({ g, onClose }: { g: Game; onClose: () => void }) {
   const [rec, setRec] = useState(false);
   const x = t.length ? seatOf(s, t[0]) : null;
   const bad = malfunction(s, gm.n);
-  const demon = !!x && (isDemonSeat(s, x.n) || (x.role === 'recluse' && rec));
+  const look = !!x && !isDemonSeat(s, x.n) && lookDemon(s, x) ? lookEvil(s, x)!.who : null;
+  const demon = !!x && (isDemonSeat(s, x.n) || (!!look && rec));
   return (
     <Sheet title={`魔像（${seatName(gm.n)}）提名`} onClose={onClose}>
       <div className="stack">
         <p className="dim">魔像整局只能提名一次。被提名的不是恶魔就当场死亡，投票照常进行。</p>
         <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={[gm.n]} label="他提名了谁？" />
-        {x?.role === 'recluse' && !bad && <TwoChoice value={rec} onChange={setRec} yes="陌客算恶魔（不死）" no="陌客不算恶魔（死）" />}
+        {look && !bad && <p className="dim">他是{look}，规则允许你把他当成恶魔。</p>}
+        {look && !bad && <TwoChoice value={rec} onChange={setRec} yes="算恶魔（不死）" no="不算恶魔（死）" />}
         {x && (
           <div className={`card${!bad && !demon ? ' card-evil' : ''}`}>
             <p>{bad ? '魔像中毒/醉酒：什么都不会发生（他的提名用掉了）。' : demon ? `${seatName(x.n)} 是恶魔：什么都不说，照常投票。` : `${seatLabel(s, x.n)} 不是恶魔：当场死亡。`}</p>

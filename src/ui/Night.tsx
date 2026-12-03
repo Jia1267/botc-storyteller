@@ -3,7 +3,7 @@ import { ROLES, TEAM_NAME, isPuppet, roleName, type RoleId } from '../engine/rol
 import { balance, recommend } from '../engine/balance';
 import {
   aliveNeighbors, believedRole, drunkActive, circleOrder, inPlay, demonSeat, diedOnDay, seatOf, isDemonSeat, isEvil, isPoisoned, lilMonsta, malfunction, mustLie, scriptOf, seatLabel, seatName,
-  teamOf, townsfolkNeighbors,
+  teamOf, townsfolkNeighbors, lookEvil,
 } from '../engine/core';
 import {
   completeSlot, currentSlot, demonKillPreview, effectiveSlot, fangguJumps, goonInformed, goonTriggered, godfatherOutsiders, hadikhiaPreview, minionSeats, notWakingTonight,
@@ -2929,6 +2929,15 @@ function GamblerStep({ g, s, actor }: StepProps) {
   const [role, setRole] = useState<RoleId | null>(null);
   const right = t.length && role ? seatOf(s, t[0]).role === role : null;
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'gambler');
+  // 没猜中，但目标可以被当作这个角色（间谍当作善良角色；陌客等当作邪恶角色）：说书人可以算他猜对
+  const tx = t.length ? seatOf(s, t[0]) : null;
+  const look = tx ? lookEvil(s, tx) : null;
+  const evilR = !!role && (teamOf(role) === 'minion' || teamOf(role) === 'demon');
+  const lookWho = right === false && !bad && tx && role
+    ? tx.role === 'spy' && !evilR ? '间谍' : look && evilR && (look.as === null || look.as === role) ? look.who : null
+    : null;
+  const [asRight, setAsRight] = useState(false);
+  const won = !!right || (!!lookWho && asRight);
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: '赌徒：选一名玩家，再猜他的角色', lines: slotLines('gambler', s.style), disabled: [actor.n], opts: roleOpts(scriptOf(s).roles) }, (ns, a) => {
     setT(ns);
     setRole((a.opts?.[0] as RoleId) ?? null);
@@ -2950,12 +2959,20 @@ function GamblerStep({ g, s, actor }: StepProps) {
           <RolePick s={s} value={role} onPick={setRole} compact />
         </Reveal>
       )}
+      {lookWho && (
+        <div className="stack" style={{ gap: 6 }}>
+          <p className="dim">{seatName(t[0])} 其实是{roleName(tx!.role)}，但他是{lookWho}，规则允许你把他当作【{roleName(role!)}】。</p>
+          <TwoChoice value={asRight} onChange={setAsRight} yes="算猜对（赌徒不死）" no="算猜错（赌徒死）" label="算不算猜对" />
+        </div>
+      )}
       {right !== null && (
         <Reveal key={`${t[0]}-${role}`}>
-          <div className={`card${right ? '' : ' card-evil'}`}>
+          <div className={`card${won ? '' : ' card-evil'}`}>
             <p>
               {right
                 ? `猜对了：${seatName(t[0])} 就是${roleName(role!)}，什么都不会发生。`
+                : won
+                  ? `你把${seatName(t[0])}当作${roleName(role!)}：算他猜对，赌徒不会死。`
                 : bad
                   ? `猜错了（他其实是${roleName(seatOf(s, t[0]).role)}），但赌徒中毒/醉酒：他不会死。`
                   : `猜错了（他其实是${roleName(seatOf(s, t[0]).role)}）：赌徒今晚死亡。`}
@@ -2965,7 +2982,7 @@ function GamblerStep({ g, s, actor }: StepProps) {
         </Reveal>
       )}
       <Tips role="gambler" drunk={actor.role === 'drunk'} />
-      <StepBar phone={ask.on} wait={ask.wait} ready={right !== null} label={right === null ? '先点出他指的人和角色' : '完成，下一步'} onDone={() => role && done({ kind: 'gambler', target: t[0], role })} />
+      <StepBar phone={ask.on} wait={ask.wait} ready={right !== null} label={right === null ? '先点出他指的人和角色' : won ? '完成：赌徒不死' : bad ? '完成：赌徒不死（中毒/醉酒）' : '完成：赌徒今晚死亡'} onDone={() => role && done({ kind: 'gambler', target: t[0], role, asRight: !!lookWho && asRight })} />
     </>
   );
 }
