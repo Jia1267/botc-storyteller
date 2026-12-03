@@ -651,6 +651,11 @@ function DawnStep({ g, s }: { g: Game; s: GameState }) {
   const bs = s.bansheeActive ? seatOf(s, s.bansheeActive) : null;
   const banshee = bs?.death?.when === 'night' && bs.death.night === s.night ? bs.n : undefined;
   const fakeZ = s.zombuulFake ? s.seats.find((x) => x.role === 'zombuul' && deaths.includes(x.n)) : undefined;
+  // 游歌者今晚死了：他弄醉的人清醒了
+  const bardFreed =
+    s.seats.some((x) => x.role === 'bard' && deaths.includes(x.n)) && !s.seats.some((x) => x.alive && x.role === 'bard')
+      ? s.tempDrunk.filter((d) => d.why === '游歌者' && d.from <= s.night && s.night <= d.to).map((d) => d.seat)
+      : [];
   // 房间：信息都看完了才天亮；只剩"今晚你没有行动"没点的人不用等（进白天后他们手机上自动收起）
   const unread = useNightUnread(s);
   const infoLeft = useInfoUnread(s);
@@ -668,6 +673,7 @@ function DawnStep({ g, s }: { g: Game; s: GameState }) {
           deaths.length ? '让死去的玩家知道：死人还能说话，但不能提名，整局只剩一次投票。' : null,
           s.fearAnnounce ? '恐惧之灵换了新目标：只宣布"有新目标"，不说是谁。' : null,
           fakeZ ? `${seatName(fakeZ.n)} 是僵怖，这是假死：照常宣布他死了，但他其实还活着（只有你知道）。` : null,
+          bardFreed.length ? `游歌者死了：${bardFreed.map(seatName).join('、')} 恢复清醒，能力从现在起正常生效（不要公开说）。` : null,
         ]}
       />
       <KlutzPrompt g={g} />
@@ -5546,7 +5552,7 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
             no={spec.extraKnock[2]}
             label={spec.extraKnock[0]}
           />
-          {extraOn && <SeatPicker s={s} selected={extraPick} max={1} onChange={(v) => { setExtraPick(v); setExtraOpen(null); }} disabled={[actor.n, ...dead]} label={spec.extraKnock[3]} />}
+          {extraOn && <SeatPicker table={false} s={s} selected={extraPick} max={1} onChange={(v) => { setExtraPick(v); setExtraOpen(null); }} disabled={[actor.n, ...dead]} label={spec.extraKnock[3]} />}
           {extraSeat && (
             <Reveal key={extraSeat}>
               <KnockBlock seat={extraSeat} prior={extraKnocked} open={extraOpen} onOpen={setExtraOpen} />

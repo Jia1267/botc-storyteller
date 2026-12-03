@@ -215,7 +215,7 @@ export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn
 /* ---------------- 座位选择 ---------------- */
 
 export function SeatPicker({
-  s, selected, max, onChange, disabled = [], label, ordered = false, collapse,
+  s, selected, max, onChange, disabled = [], label, ordered = false, collapse, table = true,
 }: {
   s: GameState;
   selected: number[];
@@ -227,6 +227,8 @@ export function SeatPicker({
   ordered?: boolean;
   /** 选满之后收成一行"他指了 3号、6号 [改]"，这里给前面那几个字 */
   collapse?: string;
+  /** 接到左边圆桌上（同一步有两块选人格时，第二块传 false，免得点圆桌两块一起选） */
+  table?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const pick = (v: number[]) => {
@@ -247,10 +249,10 @@ export function SeatPicker({
   const selKey = selected.join(',');
   const disKey = disabled.join(',');
   useEffect(() => {
-    if (inSheet) return;
+    if (inSheet || !table) return;
     register(id, { selected: selKey ? selKey.split(',').map(Number) : [], disabled: disKey ? disKey.split(',').map(Number) : [], tap: (n) => tapRef.current(n) });
     return () => register(id, null);
-  }, [inSheet, register, id, selKey, disKey]);
+  }, [inSheet, table, register, id, selKey, disKey]);
   if (collapse && max > 0 && selected.length === max && !editing)
     return (
       <div className="picked">

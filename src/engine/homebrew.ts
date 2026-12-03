@@ -525,13 +525,13 @@ export const HB_DAY: Partial<Record<HbId, HbDay>> = {
     note: (s, x) => `你觉得这是最后一个白天时，在处决前让他选一名活着的玩家：那人立即被处决，今天就结束了。${malfunction(s, x.n) ? '他现在能力无效：不该处决，点「算了」。' : ''}`,
   },
   bloodymary: {
-    label: (_s, x) => `血腥玛丽（${seatName(x.n)}）高喊「血腥玛丽！」`,
+    label: (_s, x) => `血腥玛丽（${seatName(x.n)}）高喊`,
     when: (s, x) => !x.used && !s.hb.done.includes('bloodymary-shout') && s.seats.filter((y) => y.alive).length > 5,
     pick: { n: 1, upTo: true, alive: true },
     only: (s) => s.seats.filter((y) => y.alive && teamOf(y.role) === 'minion').map((y) => y.n),
     pickLabel: '让谁接任血腥玛丽？（只能选活着的爪牙；不选 = 他没事）',
     note: (s) =>
-      `整局一次。你决定他死不死：要他死，就点一名活着的爪牙接任血腥玛丽。${s.seats.some((y) => y.alive && teamOf(y.role) === 'minion') ? '' : '现在没有活着的爪牙，只能当他没事。'}`,
+      `他在提名发言时高喊「血腥玛丽！」（整局一次）。你决定他死不死：要他死，就点一名活着的爪牙接任血腥玛丽。${s.seats.some((y) => y.alive && teamOf(y.role) === 'minion') ? '' : '现在没有活着的爪牙，只能当他没事。'}`,
     result: (_s, x, a) => (a.seats[0] ? `${seatName(x.n)} 死亡，${seatName(a.seats[0])} 变成血腥玛丽` : '他没事，什么都不发生'),
   },
 };
