@@ -1932,7 +1932,7 @@ export interface DayPreview {
   applies: boolean;
   reason: string;
   /** 需要说书人决定间谍/陌客要不要被"当成" */
-  askTwist?: 'spyTownsfolk' | 'recluseDemon';
+  askTwist?: 'spyTownsfolk' | 'recluseDemon' | 'townsfolkNot';
   /** 恶魔死后会接任的红唇女郎座位（游戏继续） */
   swTakeover?: number;
 }
@@ -1944,6 +1944,8 @@ export function previewVirgin(s: GameState, nominee: number, nominator: number):
   if (!v.alive) return { applies: false, reason: '贞洁者已经死亡，能力无效，正常进行投票。' };
   if (malfunction(s, nominee)) return { applies: false, reason: `贞洁者${v.role === 'drunk' ? '其实是酒鬼' : '中毒了'}：能力用掉，但什么都不会发生。正常进行投票。` };
   const nom = seatOf(s, nominator);
+  const look = ROLES[nom.role].team === 'townsfolk' ? lookEvil(s, nom) : null;
+  if (look) return { applies: false, reason: `提名者 ${seatName(nominator)} 是镇民，但他是${look.who}：你可以照常当他是镇民（他被处决），也可以当作邪恶（什么都不发生）。`, askTwist: 'townsfolkNot' };
   if (ROLES[nom.role].team === 'townsfolk') return { applies: true, reason: `提名者 ${seatName(nominator)} 是镇民：他立刻被处决，今天的处决到此结束。` };
   if (nom.role === 'spy') return { applies: false, reason: '提名者是间谍：你可以决定把他当成镇民（他会被处决）。', askTwist: 'spyTownsfolk' };
   return { applies: false, reason: `提名者 ${seatName(nominator)} 不是镇民：什么都不会发生，能力用掉。正常进行投票。` };
@@ -1954,7 +1956,7 @@ export function nominateVirgin(s: GameState, nominee: number, nominator: number,
   const v = seatOf(s, nominee);
   if (hasAbility(s, v, 'virgin') && !v.used) v.used = true;
   addLog(s, 'day', `${seatName(nominator)} 提名了 ${seatName(nominee)}（贞洁者）`);
-  if (pv.applies || (pv.askTwist === 'spyTownsfolk' && spyAsTownsfolk)) {
+  if (pv.applies || ((pv.askTwist === 'spyTownsfolk' || pv.askTwist === 'townsfolkNot') && spyAsTownsfolk)) {
     execute(s, nominator, '提名贞洁者，被立刻处决');
   } else addLog(s, 'day', '贞洁者能力没有触发');
 }

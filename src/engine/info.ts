@@ -1344,7 +1344,12 @@ export function legionChoices(s: GameState, rng: Rng): Choice<number | null>[] {
 }
 
 /** 贞洁者被间谍提名、猎手射中陌客：要不要把他"当成"镇民/恶魔 */
-export function twistChoices(kind: 'spyTownsfolk' | 'recluseDemon'): Choice<boolean>[] {
+export function twistChoices(kind: 'spyTownsfolk' | 'recluseDemon' | 'townsfolkNot'): Choice<boolean>[] {
+  if (kind === 'townsfolkNot')
+    return [
+      { key: 'yes', label: '照常当他是镇民：他被处决', value: true, lean: -1, truth: true, standard: true, reason: '好人白白少一个人，帮邪恶。' },
+      { key: 'no', label: '把他当作邪恶：什么都不发生', value: false, lean: 1, truth: true, twist: true, reason: '他活下来，帮善良。' },
+    ];
   if (kind === 'spyTownsfolk')
     return [
       { key: 'yes', label: '把间谍当成镇民：他被处决', value: true, lean: 1, truth: true, twist: true, reason: '邪恶少一个爪牙，帮善良。' },

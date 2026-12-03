@@ -743,7 +743,7 @@ export function aiSlayer(s: GameState, shooter: number, target: number): { twist
   return { twist, hits: pv.applies || twist, reason: pv.reason };
 }
 
-const twistPick = (s: GameState, kind: 'spyTownsfolk' | 'recluseDemon') => {
+const twistPick = (s: GameState, kind: 'spyTownsfolk' | 'recluseDemon' | 'townsfolkNot') => {
   const choices = twistChoices(kind);
   return choices[recommend(choices, balance(s).score, rngOf(s, 7))].value;
 };

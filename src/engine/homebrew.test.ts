@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ROLES, type RoleId } from './roles';
 import { seeded } from './rng';
 import { newGame, randomSetup, refreshSetup, startDeal } from './setup';
-import { completeSlot, currentSlot, dealNext, golemNominates, previewSlayer, slotActor } from './flow';
+import { completeSlot, currentSlot, dealNext, golemNominates, nominateVirgin, previewSlayer, previewVirgin, slotActor } from './flow';
 import { balloonistChoices } from './info';
 import { isPoisoned, lookEvil, tempDrunk } from './core';
 import { SCRIPT_LIST, type ScriptId } from './editions';
@@ -173,6 +173,15 @@ describe('中文社区剧本', () => {
     const cs = balloonistChoices(s, 1, seeded(2));
     expect(cs.find((c) => c.key === 'look-minion')?.value).toEqual({ seat: 5, team: 'minion' });
     expect(cs.find((c) => c.key === 'look-demon')).toBeUndefined();
+  });
+
+  it('被蛊雕选中的镇民提名贞洁者：可以当作邪恶，不被处决', () => {
+    const s = game('halloween', ['virgin', 'chef', 'empath', 'dreamer', 'trickortreat', 'guodiao', 'imp'], 'imp');
+    s.hb!.poison.push({ seat: 2, from: s.night, to: s.night, why: '蛊雕' });
+    expect(previewVirgin(s, 1, 2).askTwist).toBe('townsfolkNot');
+    nominateVirgin(s, 1, 2, false);
+    expect(s.seats[1].alive).toBe(true);
+    expect(previewVirgin(s, 1, 3).applies).toBe(false);
   });
 
   it('配板说明写出改人数的原创角色', () => {

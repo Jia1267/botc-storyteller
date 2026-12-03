@@ -3,7 +3,7 @@
 import { ROLES, roleName, type RoleId, type Team } from './roles';
 import type { HbId } from './hbRoles';
 import { HB_ROLES } from './hbRoles';
-import { circleOrder, diedOnDay, inPlay, isEvil, kill, malfunction, scriptOf, seatName, seatOf, teamOf } from './core';
+import { circleOrder, diedOnDay, inPlay, isEvil, kill, lookEvil, malfunction, scriptOf, seatName, seatOf, teamOf } from './core';
 import { pick, shuffle, type Rng } from './rng';
 import type { GameState, Seat } from './types';
 
@@ -212,7 +212,9 @@ export const HB_NIGHT: Partial<Record<HbId, HbNight>> = {
     suggest: (c, rng) => {
       const day = c.actor.death?.when === 'day';
       const pool = c.s.seats.filter((x) => x.n !== c.actor.n && !x.traveller && (day ? !isEvil(x) : isEvil(x))).map((x) => x.n);
-      return { seats: pool.length ? [pick(pool, rng)] : [], note: day ? '他白天死的：指一名善良玩家。' : '他夜里死的：指一名邪恶玩家。' };
+      const looks = day ? [] : c.s.seats.filter((x) => x.n !== c.actor.n && lookEvil(c.s, x)).map((x) => `${seatName(x.n)}（${lookEvil(c.s, x)!.who}）`);
+      const tail = looks.length ? `${looks.join('、')}也可以算作邪恶（规则允许），指他会误导好人。` : '';
+      return { seats: pool.length ? [pick(pool, rng)] : [], note: day ? '他白天死的：指一名善良玩家。' : `他夜里死的：指一名邪恶玩家。${tail}` };
     },
     todo: (_s, x) => `${wake(x)}（他已经死了），用手指向一名${x.death?.when === 'day' ? '善良' : '邪恶'}玩家。`,
   },

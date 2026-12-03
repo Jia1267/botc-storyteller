@@ -791,7 +791,7 @@ function CannibalNotice({ g }: { g: Game }) {
 
 /* ---------------- 贞洁者 / 猎手 ---------------- */
 
-function TwistPick({ g, kind, onValue }: { g: Game; kind: 'spyTownsfolk' | 'recluseDemon'; onValue: (v: boolean) => void }) {
+function TwistPick({ g, kind, onValue }: { g: Game; kind: 'spyTownsfolk' | 'recluseDemon' | 'townsfolkNot'; onValue: (v: boolean) => void }) {
   const s = g.s;
   const choices = useMemo(() => twistChoices(kind), [kind]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 7)), [choices, s]);

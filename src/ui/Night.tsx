@@ -2937,6 +2937,13 @@ function GamblerStep({ g, s, actor }: StepProps) {
     ? tx.role === 'spy' && !evilR ? '间谍' : look && evilR && (look.as === null || look.as === role) ? look.who : null
     : null;
   const [asRight, setAsRight] = useState(false);
+  // 换了人或角色，回到默认「算猜错」
+  const pickKey = `${t[0] ?? ''}-${role ?? ''}`;
+  const [lastKey, setLastKey] = useState(pickKey);
+  if (lastKey !== pickKey) {
+    setLastKey(pickKey);
+    setAsRight(false);
+  }
   const won = !!right || (!!lookWho && asRight);
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: '赌徒：选一名玩家，再猜他的角色', lines: slotLines('gambler', s.style), disabled: [actor.n], opts: roleOpts(scriptOf(s).roles) }, (ns, a) => {
     setT(ns);
