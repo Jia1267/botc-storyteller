@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ROLES, TEAM_NAME, TRAVELLER_ROLES, isEvilTeam, roleName, type FabledId, type Team } from '../engine/roles';
 import { SCRIPT_LIST, type ScriptDef } from '../engine/editions';
 import { endLines } from '../engine/scripts';
-import { balance } from '../engine/balance';
 import { rulesFor } from '../engine/rulesSpeech';
 import type { GameState, LogEntry, Seat } from '../engine/types';
 import type { Game } from '../store';
@@ -14,6 +13,7 @@ import { GrimoireCircle } from './Grimoire';
 import { Icon } from './icons';
 import { Emblem } from './Emblem';
 import { drawResult, drawScriptSheet, endWhen, keyMoments } from './result';
+import { archiveGame, askPersist, exportArchived, gameKey, loadArchive, scoreTimeline, track } from '../archive';
 
 /** 记录按"开局 / 第N夜 / 第N天"分组 */
 function logGroups(log: LogEntry[]) {
@@ -47,27 +47,6 @@ export function Timeline({ log }: { log: LogEntry[] }) {
       ))}
     </div>
   );
-}
-
-/** 导出本局数据（JSON）：新开一局会清掉这一局，留着复盘或者校准平衡用 */
-function exportGame(s: GameState, hist: GameState[]) {
-  const timeline: { night: number; phase: string; score: number }[] = [];
-  for (const h of [...hist, s]) {
-    if (h.phase !== 'night' && h.phase !== 'day') continue;
-    const item = { night: h.night, phase: h.phase, score: Math.round(balance(h).score) };
-    const last = timeline[timeline.length - 1];
-    if (last && last.night === item.night && last.phase === item.phase) timeline[timeline.length - 1] = item;
-    else timeline.push(item);
-  }
-  const date = new Date(s.endedAt ?? Date.now());
-  const day = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-  const data = { app: '钟楼说书人', version: 1, exportedAt: new Date().toISOString(), script: scriptOf(s).name, count: s.count, winner: s.winner, winReason: s.winReason, timeline, game: s };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `钟楼说书人-${scriptOf(s).name}-${day}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 export function EndScreen({ g }: { g: Game }) {
@@ -110,65 +89,95 @@ export function EndScreen({ g }: { g: Game }) {
             </div>
           );
         })()}
-        <div className="card">
-          <h3>复盘：完整魔典</h3>
-          <p className="dim" style={{ marginBottom: 8 }}>
-            可以把屏幕给大家传着看。
-          </p>
-          <GrimoireCircle s={s} readOnly hub={<b>{s.count} 人局{s.seats.length > s.count && <small><br />+{s.seats.length - s.count} 旅行者</small>}</b>} />
-          <div className="rlegend">
-            <span><i className="lg-good" />善良</span>
-            <span><i className="lg-evil" />邪恶</span>
-            <span><i className="lg-dead" />已死亡</span>
-          </div>
-          <div className="stack" style={{ gap: 4, marginTop: 12 }}>
-            {s.seats.map((x) => (
-              <div key={x.n} className="row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--line)', padding: '6px 0' }}>
-                <span>
-                  <b>{seatName(x.n)}</b>{' '}
-                  <span className={isEvil(x) ? 'evil' : 'good'}>{roleText(x)}</span>
-                  {seatNote(s, x) && <span className="dim">（{seatNote(s, x)}）</span>}
-                </span>
-                <span className="dim">{fateText(x)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="card">
-          <h3>这一局的关键时刻</h3>
-          <ul className="moments">
-            {keyMoments(s).map((m, i) => (
-              <li key={i}>
-                <span>{m.when}</span>
-                <span>{m.text}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="card">
-          <h3>复盘：每晚发生了什么</h3>
-          <p className="dim" style={{ marginBottom: 8 }}>
-            红色的是假信息。
-          </p>
-          <Timeline log={s.log} />
-        </div>
-        <div className="card stack" style={{ gap: 8 }}>
-          <h3>本局数据</h3>
-          <p className="dim">新开一局会清掉这一局。想留着复盘，或者以后用来校准局势分，先导出一份。</p>
-          <button className="btn btn-outline btn-block" onClick={() => exportGame(s, g.hist)}>
-            导出本局数据（JSON 文件）
-          </button>
-        </div>
+        <Replay s={s} />
+        <Saved s={s} hist={g.hist} />
         <p className="legal">钟楼说书人 · 非官方桌游辅助工具，与任何桌游发行方无关</p>
       </div>
       <BottomBar>
         <button className="btn btn-ghost" onClick={() => setResult(true)}>
           <Icon name="share" size={18} /> 结果图
         </button>
-        <ConfirmButton className="btn btn-primary grow" label="新开一局" confirmLabel="再点一次：清空本局，重新开始" onConfirm={g.reset} />
+        <ConfirmButton className="btn btn-primary grow" label="新开一局" confirmLabel="再点一次：新开一局" onConfirm={g.reset} />
       </BottomBar>
       {result && <ResultImage s={s} onClose={() => setResult(false)} />}
     </main>
+  );
+}
+
+/** 打完自动存进"我带过的局"；存不上要说出来。另外可以存一份到手机文件 */
+function Saved({ s, hist }: { s: GameState; hist: GameState[] }) {
+  const [ok] = useState(() => archiveGame(s, hist));
+  useEffect(askPersist, []);
+  useEffect(() => {
+    const key = `${gameKey(s)}|${s.endedAt}`;
+    track('end', key);
+    if (localStorage.getItem('botc-room-st')) track('endRoom', key);
+  }, [s]);
+  const n = loadArchive().length;
+  return (
+    <div className="card stack" style={{ gap: 8 }}>
+      {ok ? (
+        <p>
+          这一局已经存在这台手机上（首页「我带过的局」，现在共 {n} 局），新开一局也还在。
+        </p>
+      ) : (
+        <p className="card card-warn">这台手机的浏览器空间满了，这一局没能存进「我带过的局」。想留着就用下面的按钮存一份到手机文件。</p>
+      )}
+      <p className="dim">只存在这个浏览器里：清浏览器数据、换手机就没了（iPhone 的 Safari 长时间不打开这个网站也可能被清掉）。</p>
+      <button className="btn btn-ghost btn-sm" onClick={() => exportArchived({ key: gameKey(s), s, timeline: scoreTimeline(s, hist) })}>
+        存一份到手机文件（换手机或清浏览器后还能找回）
+      </button>
+    </div>
+  );
+}
+
+/** 复盘：完整魔典、关键时刻、每晚发生了什么（结束页和"我带过的局"共用） */
+export function Replay({ s }: { s: GameState }) {
+  return (
+    <>
+    <div className="card">
+      <h3>复盘：完整魔典</h3>
+      <p className="dim" style={{ marginBottom: 8 }}>
+        可以把屏幕给大家传着看。
+      </p>
+      <GrimoireCircle s={s} readOnly hub={<b>{s.count} 人局{s.seats.length > s.count && <small><br />+{s.seats.length - s.count} 旅行者</small>}</b>} />
+      <div className="rlegend">
+        <span><i className="lg-good" />善良</span>
+        <span><i className="lg-evil" />邪恶</span>
+        <span><i className="lg-dead" />已死亡</span>
+      </div>
+      <div className="stack" style={{ gap: 4, marginTop: 12 }}>
+        {s.seats.map((x) => (
+          <div key={x.n} className="row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--line)', padding: '6px 0' }}>
+            <span>
+              <b>{seatName(x.n)}</b>{' '}
+              <span className={isEvil(x) ? 'evil' : 'good'}>{roleText(x)}</span>
+              {seatNote(s, x) && <span className="dim">（{seatNote(s, x)}）</span>}
+            </span>
+            <span className="dim">{fateText(x)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+    <div className="card">
+      <h3>这一局的关键时刻</h3>
+      <ul className="moments">
+        {keyMoments(s).map((m, i) => (
+          <li key={i}>
+            <span>{m.when}</span>
+            <span>{m.text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+    <div className="card">
+      <h3>复盘：每晚发生了什么</h3>
+      <p className="dim" style={{ marginBottom: 8 }}>
+        红色的是假信息。
+      </p>
+      <Timeline log={s.log} />
+    </div>
+    </>
   );
 }
 

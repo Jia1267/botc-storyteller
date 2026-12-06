@@ -3,7 +3,7 @@
     "rooms": {
       "$code": {
         ".read": "auth != null && data.child('host').val() === auth.uid",
-        ".write": "auth != null && data.child('host').val() === auth.uid",
+        ".write": "auth != null && (data.child('host').val() === auth.uid || (!newData.exists() && data.child('meta').child('createdAt').val() < now - 172800000))",
         "host": {
           ".read": "auth != null",
           ".write": "auth != null && !data.exists() && newData.val() === auth.uid"
@@ -26,6 +26,19 @@
           "$n": {
             ".write": "auth != null && root.child('rooms').child($code).child('seats').child($n).child('uid').val() === auth.uid"
           }
+        }
+      }
+    },
+    "roomAge": {
+      ".read": "auth != null && query.orderByValue == true && query.endAt != null && query.endAt <= now - 172800000 && query.limitToFirst != null && query.limitToFirst <= 50",
+      "$code": {
+        ".write": "auth != null && ((newData.isNumber() && newData.val() <= now && root.child('rooms').child($code).child('host').val() === auth.uid) || (!newData.exists() && (root.child('rooms').child($code).child('host').val() === auth.uid || data.val() < now - 172800000)))"
+      }
+    },
+    "stats": {
+      "$day": {
+        "$ev": {
+          ".write": "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && $ev.matches(/^(start|end|endRoom|room|archive|played)$/) && newData.isNumber() && ((!data.exists() && newData.val() === 1) || newData.val() === data.val() + 1)"
         }
       }
     }

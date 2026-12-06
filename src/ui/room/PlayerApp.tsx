@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ackMsg, answerPick, claimSeat, gotMsg, keepOnline, leaveSeat, roomError, signIn, voteMvp, watchConnected, watchMeta, watchPrivate, watchSeats } from '../../room/api';
+import { ackMsg, answerPick, claimSeat, gotMsg, keepOnline, leaveSeat, roomError, signIn, sweepRooms, voteMvp, watchConnected, watchMeta, watchPrivate, watchSeats } from '../../room/api';
 import { metaSeats, seatLabel, sortMsgs, type EndInfo, type PickAnswer, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
 import { MIN_PAGE_MS, ShowCard, type CardContent } from '../common';
+import { loadPlayed } from '../../archive';
 import { AiDay } from './PlayerAi';
+import { EndView, PlayedList } from './EndView';
 import { PublicLog, ScriptRoles, SeatRing } from './PlayerInfo';
 
 const NAME_KEY = 'botc-room-name';
@@ -14,20 +16,6 @@ const loadSeen = (code: string, seat: number): string[] => {
     return JSON.parse(localStorage.getItem(seenKey(code, seat)) ?? '[]');
   } catch {
     return [];
-  }
-};
-/** 最后一局的复盘存在本机：房间关了、开了新的一局也还能看 */
-const lastEndKey = (code: string) => `botc-room-last-end-${code}`;
-interface LastEnd {
-  end: EndInfo;
-  seat: number;
-  seats: Record<string, SeatInfo>;
-}
-const loadLastEnd = (code: string): LastEnd | null => {
-  try {
-    return JSON.parse(localStorage.getItem(lastEndKey(code)) ?? 'null');
-  } catch {
-    return null;
   }
 };
 const loadName = () => {
@@ -45,9 +33,16 @@ export default function PlayerApp({ code }: { code: string }) {
   const [meta, setMeta] = useState<RoomMeta | null | undefined>(undefined);
   const [seats, setSeats] = useState<Record<string, SeatInfo>>({});
   const [online, setOnline] = useState(true);
+  const [showPlayed, setShowPlayed] = useState(false);
 
   useEffect(() => {
-    signIn().then(setUid, (e) => setErr(roomError(e)));
+    signIn().then(
+      (u) => {
+        setUid(u);
+        sweepRooms();
+      },
+      (e) => setErr(roomError(e)),
+    );
   }, []);
   useEffect(() => {
     if (!uid) return;
@@ -68,8 +63,10 @@ export default function PlayerApp({ code }: { code: string }) {
   const kicked = seat === null && stray === null && meta?.phase === 'game' ? was.current : null;
 
   // 上一局的复盘（本机存的）：房间里已经没有了的时候拿出来
-  const last = meta?.phase === 'end' && meta.end ? null : loadLastEnd(code);
-  const lastView = last && <EndView code={code} seat={last.seat} end={last.end} seats={last.seats} closed />;
+  const showList = () => setShowPlayed(true);
+  const played = loadPlayed();
+  const last = meta?.phase === 'end' && seat !== null ? null : (played.find((p) => p.code === code) ?? null);
+  const lastView = last && <EndView code={code} seat={last.seat} end={last.end} seats={last.seats} title={last.title} closed onList={showList} />;
 
   let body;
   if (err) body = <p className="card card-warn">{err}</p>;
@@ -84,7 +81,7 @@ export default function PlayerApp({ code }: { code: string }) {
       <p className="card card-warn">房间 {code} 不存在，或者已经关了。找说书人要新的链接。</p>
     );
   else {
-    body = seat === null ? <PickSeat code={code} uid={uid} meta={meta} seats={seats} stray={stray} kicked={kicked} /> : <Seated code={code} seat={seat} name={mine![1].name} meta={meta} seats={seats} />;
+    body = seat === null ? <PickSeat code={code} uid={uid} meta={meta} seats={seats} stray={stray} kicked={kicked} /> : <Seated code={code} seat={seat} name={mine![1].name} meta={meta} seats={seats} onList={showList} />;
     // 开新局之前（还在选座、等开始）可以翻一翻上一局
     if (last && meta.phase === 'lobby')
       body = (
@@ -94,6 +91,15 @@ export default function PlayerApp({ code }: { code: string }) {
             <summary>上一局的复盘</summary>
             {lastView}
           </details>
+        </div>
+      );
+    else if (played.length && meta.phase === 'lobby')
+      body = (
+        <div className="stack">
+          {body}
+          <button className="btn btn-ghost btn-sm" onClick={showList}>
+            这个手机上记下的 {played.length} 局
+          </button>
         </div>
       );
   }
@@ -111,6 +117,7 @@ export default function PlayerApp({ code }: { code: string }) {
         </div>
       </header>
       <main className="main">{body}</main>
+      {showPlayed && <PlayedList onClose={() => setShowPlayed(false)} />}
     </div>
   );
 }
@@ -171,8 +178,9 @@ function PickSeat({ code, uid, meta, seats, stray, kicked }: { code: string; uid
   );
 }
 
-function Seated({ code, seat, name, meta, seats }: { code: string; seat: number; name?: string; meta: RoomMeta; seats: Record<string, SeatInfo> }) {
+function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat: number; name?: string; meta: RoomMeta; seats: Record<string, SeatInfo>; onList: () => void }) {
   const [role, setRole] = useState<CardContent | undefined>();
+  const [end, setEnd] = useState<EndInfo | undefined>();
   const [msgs, setMsgs] = useState<RoomMsg[]>([]);
   const [seen, setSeen] = useState<string[]>(() => loadSeen(code, seat));
   const [showRole, setShowRole] = useState(false);
@@ -189,6 +197,7 @@ function Seated({ code, seat, name, meta, seats }: { code: string; seat: number;
         seat,
         (p) => {
           setRole(p.role);
+          setEnd(p.end);
           const ms = sortMsgs(p.msgs);
           setMsgs(ms);
           // 收到就回一声"已送达"（每条只回一次；重发的算新的一条）
@@ -227,7 +236,18 @@ function Seated({ code, seat, name, meta, seats }: { code: string; seat: number;
     send.catch((e) => setErr(roomError(e)));
   };
   // 游戏结束：复盘和 MVP 投票（没看完的夜里消息不用再看了）
-  if (meta.phase === 'end' && meta.end) return <EndView code={code} seat={seat} end={meta.end} seats={seats} />;
+  if (meta.phase === 'end' && end)
+    return (
+      <EndView
+        code={code}
+        seat={seat}
+        end={end}
+        seats={seats}
+        title={meta.title}
+        onVote={(n) => voteMvp(code, seat, n).catch((e) => Promise.reject(new Error(roomError(e))))}
+        onList={onList}
+      />
+    );
   if (next?.ask) return <PickCard key={msgKey(next)} m={next} me={seat} seats={seats} onPick={(ans) => finish(next, answerPick(code, seat, next.id, ans))} />;
   if (next)
     return (
@@ -379,139 +399,3 @@ function PickCard({ m, me, seats, onPick }: { m: RoomMsg; me: number; seats: Rec
 }
 
 /** 结束后：胜负、所有人的身份、匿名选 MVP、关键时刻、每晚发生了什么 */
-function EndView({ code, seat, end, seats, closed = false }: { code: string; seat: number; end: EndInfo; seats: Record<string, SeatInfo>; closed?: boolean }) {
-  // 存一份在本机：说书人关了房间或者开了新的一局，手机上还能看
-  useEffect(() => {
-    if (closed) return;
-    try {
-      localStorage.setItem(lastEndKey(code), JSON.stringify({ end, seat, seats } satisfies LastEnd));
-    } catch {
-      /* 存不了只是房间关了以后看不到 */
-    }
-  }, [closed, code, end, seat, seats]);
-  // 自己投了谁只记在本机（数据库里的票别人看不到，自己也读不回来）
-  const key = `botc-room-mvp-${code}-${end.at}`;
-  const [vote, setVote] = useState<number | null>(() => {
-    try {
-      const v = localStorage.getItem(key);
-      return v ? Number(v) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [pick, setPick] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const cast = async (n: number) => {
-    setBusy(true);
-    try {
-      await voteMvp(code, seat, n);
-      setVote(n);
-      setPick(null);
-      try {
-        localStorage.setItem(key, String(n));
-      } catch {
-        /* 存不了只是刷新后要重新投 */
-      }
-    } catch (e) {
-      setErr(roomError(e));
-    }
-    setBusy(false);
-  };
-  const name = (n: number) => `${seatLabel(n)}${n === seat ? '（你）' : seats[n]?.name ? `（${seats[n].name}）` : ''}`;
-  const ranked = Object.entries(end.mvp ?? {}).sort((a, b) => b[1] - a[1]);
-  const evil = end.winner === 'evil';
-  return (
-    <div className="stack">
-      <div className={`card stack${evil ? ' card-evil' : ''}`} style={{ gap: 6, textAlign: 'center' }}>
-        <h2 style={{ margin: 0 }} className={evil ? 'evil' : 'good'}>
-          {evil ? '邪恶阵营获胜' : '善良阵营获胜'}
-        </h2>
-        <p>{end.reason}</p>
-      </div>
-      <div className="card stack" style={{ gap: 4 }}>
-        <h3>所有人的身份</h3>
-        {end.seats.map((x) => (
-          <div key={x.n} className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap', gap: 8, borderBottom: '1px solid var(--line)', padding: '6px 0' }}>
-            <span>
-              <b>{name(x.n)}</b> <span className={x.evil ? 'evil' : 'good'}>{x.role}</span>
-              {x.note && <span className="dim">（{x.note}）</span>}
-            </span>
-            <span className="dim" style={{ flex: 'none' }}>
-              {x.fate}
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className="card stack" style={{ gap: 8 }}>
-        <h3>选 MVP（匿名，不能投自己）</h3>
-        {closed ? (
-          <p className="dim">
-            {vote !== null ? `你投给了 ${name(vote)}。` : ''}投票已经结束
-            {ranked.length > 0 ? `：${ranked.map(([n, v]) => `${seatLabel(Number(n))} ${v} 票`).join('，')}。` : '。'}
-          </p>
-        ) : vote !== null && pick === null ? (
-          <>
-            <p>
-              你投给了 <b>{name(vote)}</b>。谁投了谁不会公开，只公开票数。
-            </p>
-            <p className="dim">
-              {end.voters ?? 0} 人已投{ranked.length > 0 && `：${ranked.map(([n, v]) => `${seatLabel(Number(n))} ${v} 票`).join('，')}`}
-            </p>
-            <button className="btn btn-ghost btn-sm" onClick={() => setPick(vote)}>
-              改票
-            </button>
-          </>
-        ) : (
-          <>
-            <div className="pick-grid">
-              {end.seats
-                .filter((x) => x.n !== seat)
-                .map((x) => (
-                  <button key={x.n} className={`pick-seat${pick === x.n ? ' sel' : ''}`} aria-pressed={pick === x.n} onClick={() => setPick(x.n)}>
-                    <b>{seatLabel(x.n)}</b>
-                    <small>{seats[x.n]?.name ?? ''}</small>
-                  </button>
-                ))}
-            </div>
-            <button className="btn btn-primary btn-block" disabled={pick === null || busy} onClick={() => pick !== null && cast(pick)}>
-              {pick === null ? '点一个人' : `投给 ${name(pick)}`}
-            </button>
-          </>
-        )}
-        {err && <p className="card card-warn">{err}</p>}
-      </div>
-      <div className="card">
-        <h3>这一局的关键时刻</h3>
-        <ul className="moments">
-          {end.moments.map((m, i) => (
-            <li key={i}>
-              <span>{m.when}</span>
-              <span>{m.text}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="card">
-        <h3>复盘：每晚发生了什么</h3>
-        <p className="dim" style={{ marginBottom: 8 }}>
-          红色的是假信息。
-        </p>
-        <div className="timeline">
-          {end.log.map((g, i) => (
-            <div key={i}>
-              <h4>{g.title}</h4>
-              <ul>
-                {g.items.map((e, j) => (
-                  <li key={j} className={e.f ? 'f' : ''}>
-                    {e.text}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}

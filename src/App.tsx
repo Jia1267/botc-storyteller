@@ -4,6 +4,7 @@ import { circleOrder, scriptOf } from './engine/core';
 import { aiMissing } from './engine/ai';
 import { SLOT_TITLE } from './engine/scripts';
 import { useGame } from './store';
+import { gameKey, track } from './archive';
 import type { GameState } from './engine/types';
 import { ConfirmButton, Sheet, ShowCard, TableCtx, UiCtx, useTableState, type CardContent, type Ui } from './ui/common';
 import { DayScreen } from './ui/Day';
@@ -49,6 +50,11 @@ export default function App() {
     const t = setTimeout(() => setToast(null), 2200);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // 匿名计数：开了一局（同一局撤销重来只记一次）
+  useEffect(() => {
+    if (s.phase === 'deal') track('start', gameKey(s));
+  }, [s.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 每个白天的讨论计时都从头开始（新开一局、入夜时也清零）
   useEffect(() => timer.syncDay(s.phase === 'day' ? s.night : 0), [s.phase, s.night]); // eslint-disable-line react-hooks/exhaustive-deps

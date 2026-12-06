@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { HistoryLinks } from './Archive';
 import { AI_DEFAULTS, AI_SCRIPTS } from '../engine/ai';
 import { FABLED, FABLED_LIST, ROLES, TEAM_NAME, isEvilTeam, isPuppet, roleName, type FabledId, type RoleId, type Team } from '../engine/roles';
 import { recommend, setupLabel, balance } from '../engine/balance';
@@ -41,6 +42,7 @@ function ScriptStep({ g }: { g: Game }) {
           <h1>钟楼说书人</h1>
           <p className="sub">一步一屏带你主持一整局</p>
         </div>
+        <HistoryLinks />
         <h2 style={{ fontSize: 22 }}>玩哪个剧本？</h2>
         <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => document.getElementById('community')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
           <Icon name="chevronDown" size={18} /> 跳到中文社区剧本（{SCRIPT_LIST.filter((sc) => sc.community).length} 个）

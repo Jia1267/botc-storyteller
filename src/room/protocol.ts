@@ -8,7 +8,9 @@
 //   rooms/{code}/acks/{n}/{id}_got  消息到了 n 号手机上（自动写，说书人能看到"已送达"）
 //   rooms/{code}/acks/{n}/{id}_pick 夜里让他选人：他选的座位
 //   rooms/{code}/acks/{n}/mvp    结束后他投的 MVP（只有开房设备读得到，公开的只有票数）
-//   rooms/{code}/meta/end        结束后的复盘（所有人可读）：胜负、每个人的身份、时间线、MVP 票数
+//   rooms/{code}/end             结束后的复盘：胜负、每个人的身份、时间线、MVP 票数（只有开房设备读）
+//   rooms/{code}/priv/{n}/end    同一份复盘发给 n 号（只有坐 n 号的人能读）；发的同时收回角色卡和消息
+//   roomAge/{code}               开房时间：开了超过两天的房间谁都可以清掉（说书人忘了关的）
 //   rooms/{code}/meta/ai         AI 说书人局：白天进行到哪（倒计时、谁提名、投票、谁举手），所有人可读
 //   rooms/{code}/acks/{n}/nom|spoke|hand|nomore|slay  AI 局里玩家在手机上的操作（只有开房设备读）
 import type { FabledId, RoleId } from '../engine/roles';
@@ -27,7 +29,7 @@ export interface RoomMeta {
   /** 手机上的圆桌：顺时针的座位顺序（旅行者插在他坐的位置）和公开的存活座位；夜里不更新，夜里死的人天亮才变 */
   table?: { order: number[]; alive: number[] };
   createdAt: number;
-  /** 游戏结束后的复盘 */
+  /** 游戏结束后的复盘：数据库里不在 meta 下（存在 rooms/{code}/end），开房设备读回来合进这里 */
   end?: EndInfo;
   /** AI 说书人局：公开的进度 */
   ai?: AiPublic;
@@ -182,12 +184,16 @@ export type MsgBody = Pick<RoomMsg, 'card' | 'ask'>;
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-/** 房间号：4 个大写字母（去掉容易看混的 I、O） */
+/** 房间号：6 个大写字母（去掉容易看混的 I、O）。玩家扫码进，不用手打；太短的话别人能一个个试出来 */
 export function newRoomCode(rng: () => number = Math.random): string {
-  return Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(rng() * CODE_CHARS.length)]).join('');
+  return Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(rng() * CODE_CHARS.length)]).join('');
 }
 
-export const isRoomCode = (x: string | null): x is string => !!x && /^[A-Z]{4}$/.test(x);
+/** 以前的房间号是 4 个字母，旧链接也认 */
+export const isRoomCode = (x: string | null): x is string => !!x && /^([A-Z]{4}|[A-Z]{6})$/.test(x);
+
+/** 房间开了多久算过期（和数据库规则里的 172800000 一致）：过期后谁都可以清掉 */
+export const ROOM_TTL = 2 * 24 * 3600_000;
 
 export const roomPath = (code: string, ...rest: (string | number)[]) => ['rooms', code, ...rest].join('/');
 

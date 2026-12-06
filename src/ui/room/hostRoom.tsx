@@ -90,7 +90,10 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
 }) {
   const [saved, setSaved] = useState<Saved | null>(loadSaved);
   const code = saved?.code ?? null;
-  const [meta, setMeta] = useState<RoomMeta | null>(null);
+  const [rawMeta, setMeta] = useState<RoomMeta | null>(null);
+  const [end, setEnd] = useState<EndInfo | null>(null);
+  // 复盘不在公开的房间信息里（只有开房设备和坐着的人读得到）：这边读回来合在一起用
+  const meta = useMemo(() => (rawMeta && end ? { ...rawMeta, end } : rawMeta), [rawMeta, end]);
   const [seats, setSeats] = useState<Record<string, SeatInfo>>({});
   const [acks, setAcks] = useState<Acks | null>(null);
   const [msgs, setMsgs] = useState<Record<string, Record<string, RoomMsg>> | null>(null);
@@ -118,6 +121,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       const fail = (e: Error) => setErr(api.roomError(e));
       offs = [
         api.watchMeta(code, (m) => (m ? setMeta(m) : save(null)), fail),
+        api.watchEnd(code, setEnd),
         api.watchSeats(code, setSeats, fail),
         api.watchAcks(code, setAcks),
         api.watchMsgs(code, (m, r) => {
@@ -131,6 +135,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       alive = false;
       offs.forEach((off) => off());
       setMeta(null);
+      setEnd(null);
       setSeats({});
       setAcks(null);
       setMsgs(null);
@@ -208,8 +213,9 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
     if (!code || meta?.phase !== 'end' || !meta.end || !acks) return;
     const { mvp, voters } = tallyMvp(acks, metaSeats(meta));
     if (JSON.stringify(mvp) === JSON.stringify(meta.end.mvp ?? {}) && voters === (meta.end.voters ?? 0)) return;
-    loadApi().then((api) => api.setMvp(code, mvp, voters).catch((e) => setErr(api.roomError(e))));
-  }, [code, meta, acks]);
+    const seated = metaSeats(meta).filter((n) => seats[n]);
+    loadApi().then((api) => api.setMvp(code, mvp, voters, seated).catch((e) => setErr(api.roomError(e))));
+  }, [code, meta, acks, seats]);
 
   const value = useMemo<HostRoom>(
     () => ({
@@ -283,7 +289,8 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       publishEnd: async (end) => {
         if (!code) return;
         const api = await loadApi();
-        await api.setEnd(code, end).catch((e) => setErr(api.roomError(e)));
+        const seated = meta ? metaSeats(meta).filter((n) => seats[n]) : [];
+        await api.setEnd(code, end, seated).catch((e) => setErr(api.roomError(e)));
       },
       setAi: async (ai) => {
         if (!code) return;

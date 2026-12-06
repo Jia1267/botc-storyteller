@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { trimArchive } from './archive';
 import { clone } from './engine/core';
 import { aiSetCount } from './engine/ai';
 import { newGame, setScript } from './engine/setup';
@@ -47,6 +48,15 @@ function save(d: Saved) {
       return;
     } catch {
       /* 再少留一些试一次 */
+    }
+  }
+  // 还是存不下：当前这局优先，"我带过的局"删掉最旧的几局让位
+  while (trimArchive()) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ cur: d.cur, hist: [] }));
+      return;
+    } catch {
+      /* 再删几局 */
     }
   }
 }

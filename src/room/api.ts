@@ -1,7 +1,8 @@
-import { get, onDisconnect, onValue, push, ref, remove, runTransaction, set } from 'firebase/database';
+import { endAt, get, limitToFirst, onDisconnect, onValue, orderByValue, push, query, ref, remove, runTransaction, set } from 'firebase/database';
+import { track } from '../archive';
 import type { CardContent } from '../ui/common';
 import { db, signIn } from './firebase';
-import { gotKey, newRoomCode, pickKey, roomPath, type Acks, type AiActs, type AiPublic, type EndInfo, type MsgBody, type PickAnswer, type PubLog, type RoomMeta, type RoomMsg, type SeatInfo } from './protocol';
+import { ROOM_TTL, gotKey, newRoomCode, pickKey, roomPath, type Acks, type AiActs, type AiPublic, type EndInfo, type MsgBody, type PickAnswer, type PubLog, type RoomMeta, type RoomMsg, type SeatInfo } from './protocol';
 
 export { signIn };
 
@@ -27,6 +28,10 @@ export async function createRoom(seatNs: number[], title: string): Promise<strin
     await set(hostRef, uid);
     const meta: RoomMeta = { count: seatNs.length, seatNs, title, phase: 'lobby', createdAt: Date.now() };
     await set(ref(db, roomPath(code, 'meta')), meta);
+    // 登记开房时间：过期的房间谁都能清掉
+    await set(ref(db, `roomAge/${code}`), meta.createdAt).catch(() => {});
+    track('room');
+    sweepRooms();
     return code;
   }
   throw new Error('开房失败：房间号一直撞车，再试一次');
@@ -38,7 +43,25 @@ export async function ownsRoom(code: string): Promise<boolean> {
   return (await get(ref(db, roomPath(code, 'host')))).val() === uid;
 }
 
-export const closeRoom = (code: string) => remove(ref(db, roomPath(code)));
+export async function closeRoom(code: string) {
+  await remove(ref(db, `roomAge/${code}`)).catch(() => {});
+  await remove(ref(db, roomPath(code)));
+}
+
+/** 清掉开了超过两天的房间（说书人忘了关的）：开房、玩家进房时顺手清最旧的几个 */
+export async function sweepRooms() {
+  try {
+    // 多留一小时余量：手机时钟可能比服务器快
+    const old = await get(query(ref(db, 'roomAge'), orderByValue(), endAt(Date.now() - ROOM_TTL - 3600_000), limitToFirst(20)));
+    const codes = Object.keys(old.val() ?? {});
+    for (const code of codes) {
+      await remove(ref(db, roomPath(code))).catch(() => {});
+      await remove(ref(db, `roomAge/${code}`)).catch(() => {});
+    }
+  } catch {
+    /* 清不了下次再清 */
+  }
+}
 
 export const setPhase = (code: string, phase: RoomMeta['phase']) => set(ref(db, roomPath(code, 'meta', 'phase')), phase);
 
@@ -57,7 +80,7 @@ export const setSeats = (code: string, seatNs: number[], title: string) =>
 export async function clearPrivate(code: string) {
   await remove(ref(db, roomPath(code, 'priv')));
   await remove(ref(db, roomPath(code, 'acks')));
-  await remove(ref(db, roomPath(code, 'meta', 'end')));
+  await remove(ref(db, roomPath(code, 'end')));
   await remove(ref(db, roomPath(code, 'meta', 'ai')));
   await remove(ref(db, roomPath(code, 'meta', 'log')));
 }
@@ -71,12 +94,24 @@ export async function endAi(code: string, log: PubLog) {
 /** AI 局：更新公开的进度 */
 export const setAi = (code: string, ai: AiPublic) => set(ref(db, roomPath(code, 'meta', 'ai')), clean(ai));
 
-/** 游戏结束：把复盘公开给所有人 */
-export const setEnd = (code: string, end: EndInfo) => set(ref(db, roomPath(code, 'meta', 'end')), clean(end));
+/**
+ * 游戏结束：复盘只发给坐在房间里的人（放进各自的私密信箱，别人读不到），
+ * 同时收回每个人的角色卡和夜里的消息（复盘里已经有了，不用再留在数据库里）
+ */
+export async function setEnd(code: string, end: EndInfo, seated: number[]) {
+  const e = clean(end);
+  await set(ref(db, roomPath(code, 'end')), e);
+  await Promise.all(seated.map((n) => set(ref(db, roomPath(code, 'priv', n)), { end: e })));
+}
 
-/** 更新公开的 MVP 票数 */
-export const setMvp = (code: string, mvp: Record<string, number>, voters: number) =>
-  Promise.all([set(ref(db, roomPath(code, 'meta', 'end', 'mvp')), mvp), set(ref(db, roomPath(code, 'meta', 'end', 'voters')), voters)]);
+/** 更新 MVP 票数（每个人的复盘里都跟着变） */
+export const setMvp = (code: string, mvp: Record<string, number>, voters: number, seated: number[]) =>
+  Promise.all(
+    [roomPath(code, 'end'), ...seated.map((n) => roomPath(code, 'priv', n, 'end'))].flatMap((p) => [set(ref(db, `${p}/mvp`), mvp), set(ref(db, `${p}/voters`), voters)]),
+  );
+
+/** 复盘（只有开房设备读得到） */
+export const watchEnd = (code: string, cb: (end: EndInfo | null) => void) => onValue(ref(db, roomPath(code, 'end')), (s) => cb(s.val()));
 
 /** 发身份：每个人的角色卡放到他手机上（随时能看），同时弹一条"你的角色"等他点看完了。返回每个座位那条消息的 id */
 export async function dealRoles(code: string, cards: Record<number, CardContent>): Promise<Record<number, string>> {
@@ -173,7 +208,7 @@ export function keepOnline(code: string, n: number): () => void {
 export const watchPrivate = (
   code: string,
   n: number,
-  cb: (p: { role?: CardContent; msgs?: Record<string, RoomMsg> }) => void,
+  cb: (p: { role?: CardContent; msgs?: Record<string, RoomMsg>; end?: EndInfo }) => void,
   onErr?: (e: Error) => void,
 ) => onValue(ref(db, roomPath(code, 'priv', n)), (s) => cb(s.val() ?? {}), onErr);
 
