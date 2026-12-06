@@ -15,7 +15,7 @@ const page = isRoomCode(room) ? <PlayerApp code={room} /> : params.has('roomtest
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ErrorBoundary>
+    <ErrorBoundary player={isRoomCode(room)}>
       <Suspense fallback={<p className="dim" style={{ padding: 24 }}>正在打开房间…</p>}>{page}</Suspense>
     </ErrorBoundary>
   </StrictMode>,

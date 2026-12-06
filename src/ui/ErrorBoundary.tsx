@@ -2,7 +2,7 @@ import { Component, type ReactNode } from 'react';
 import { STORE_KEY } from '../store';
 
 /** 万一某一步出错，不要白屏：可以刷新，或者撤销上一步再刷新（存档还在） */
-export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+export class ErrorBoundary extends Component<{ children: ReactNode; /** 玩家手机：没有存档可撤销，只给刷新 */ player?: boolean }, { error: Error | null }> {
   state = { error: null as Error | null };
 
   static getDerivedStateFromError(error: Error) {
@@ -21,6 +21,19 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 
   render() {
     if (!this.state.error) return this.props.children;
+    if (this.props.player)
+      return (
+        <main className="main">
+          <div className="stack">
+            <h2>页面出错了</h2>
+            <p className="muted">刷新一下就好，你的座位还在。</p>
+            <button className="btn btn-primary btn-block" onClick={() => location.reload()}>
+              刷新
+            </button>
+            <p className="dim">错误信息：{this.state.error.message}</p>
+          </div>
+        </main>
+      );
     return (
       <main className="main">
         <div className="stack">

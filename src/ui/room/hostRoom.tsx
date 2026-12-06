@@ -208,14 +208,14 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
     loadApi().then((api) => Promise.all(missing.map((n) => api.setRoleCard(code, Number(n), cards[Number(n)]))).catch(() => {}));
   }, [code, msgs, hasRole, seats, meta?.phase]);
 
-  // 结束后：数 MVP 票，只公开票数
+  // 结束后：数 MVP 票，只公开票数（已经点了新开一局就不再写：那时正在清上一局，写回去会给玩家留下残缺的复盘）
   useEffect(() => {
-    if (!code || meta?.phase !== 'end' || !meta.end || !acks) return;
+    if (!code || want !== 'end' || meta?.phase !== 'end' || !meta.end || !acks) return;
     const { mvp, voters } = tallyMvp(acks, metaSeats(meta));
     if (JSON.stringify(mvp) === JSON.stringify(meta.end.mvp ?? {}) && voters === (meta.end.voters ?? 0)) return;
     const seated = metaSeats(meta).filter((n) => seats[n]);
     loadApi().then((api) => api.setMvp(code, mvp, voters, seated).catch((e) => setErr(api.roomError(e))));
-  }, [code, meta, acks, seats]);
+  }, [code, want, meta, acks, seats]);
 
   const value = useMemo<HostRoom>(
     () => ({
@@ -344,11 +344,35 @@ export function RoomCard({ seatNs }: { seatNs: number[] }) {
           二维码和座位
         </button>
       </div>
-      {sat.length < seatNs.length && <p className="dim">还没入座：{seatNs.filter((n) => !room.seats[n]).map(seatLabel).join('、')}。让他们扫码选座。</p>}
+      {sat.length < seatNs.length && (
+        <p className="dim">
+          还没入座：{seatNs.filter((n) => !room.seats[n]).map(seatLabel).join('、')}。让他们扫码选座。有人没手机或手机没电也可以不等：他的身份当面给他看，夜里当面叫醒他。
+        </p>
+      )}
       {sat.length < seatNs.length && <p className="dim">{SEAT_TIP}</p>}
       {!room.online && <p className="dim">这台设备断线了，正在重连…</p>}
       {room.err && <p className="card card-warn">{room.err}</p>}
       {sheet && <RoomSheet seatNs={seatNs} onClose={() => setSheet(false)} />}
+    </div>
+  );
+}
+
+/** 首页：房间还开着就提醒（玩家还坐在里面）；没开过就说一声有这个功能 */
+export function RoomHomeNote() {
+  const room = useRoom();
+  const [sheet, setSheet] = useState(false);
+  if (!room.code) return <p className="dim">想让玩家用自己的手机看身份、夜里在手机上选人？选好剧本和人数后可以开房间，大家扫码入座。</p>;
+  const sat = Object.keys(room.seats).length;
+  return (
+    <div className="card stack" style={{ gap: 8 }}>
+      <b>
+        房间 {room.code} 还开着{sat ? `（${sat} 人在座）` : ''}
+      </b>
+      <p className="dim">同一桌接着玩就选剧本开下一局，大家不用重新扫码。不玩了记得关掉房间。</p>
+      <button className="btn btn-outline btn-sm" onClick={() => setSheet(true)}>
+        二维码、座位、关闭房间
+      </button>
+      {sheet && <RoomSheet seatNs={[]} onClose={() => setSheet(false)} />}
     </div>
   );
 }
@@ -431,15 +455,17 @@ function SeatList({ seatNs, status }: { seatNs: number[]; status?: (n: number) =
 const STATUS_TEXT = { none: '没发出', sent: '发出了，还没到', got: '已送达，还没看', read: '已看' } as const;
 
 /** 房间发身份：所有人同时在自己手机上看，全部看完才入夜 */
-export function RoomDealScreen({ seatNs, fakes, onResend, onDone }: {
+export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
   seatNs: number[];
+  /** 没手机的人：当面给他看 */
+  hand?: { n: number; shown: boolean; show: () => void }[];
   fakes: { n: number; role: string; shown: string }[];
   onResend: () => void;
   onDone: () => void;
 }) {
   const room = useRoom();
   const st = (n: number) => msgStatus(room.acks, n, room.dealt[n]);
-  const left = seatNs.filter((n) => st(n) !== 'read');
+  const left = [...seatNs.filter((n) => st(n) !== 'read'), ...hand.filter((h) => !h.shown).map((h) => h.n)];
   return (
     <main className="main">
       <div className="stack">
@@ -447,7 +473,9 @@ export function RoomDealScreen({ seatNs, fakes, onResend, onDone }: {
           <span className="kicker">发身份 · 房间 {room.code}</span>
           <h2>{left.length ? `等大家看身份（还剩 ${left.length} 人）` : '大家都看完了'}</h2>
         </div>
-        <p className="muted">每个人的角色已经发到自己手机上。看完点"看完了"，这里会变成"已看"。之后他们随时能在手机上再看自己的角色。</p>
+        <p className="muted">
+          {hand.length ? '用手机的人' : '每个人'}的角色已经发到自己手机上。看完点"看完了"，这里会变成"已看"。之后他们随时能在手机上再看自己的角色。
+        </p>
         {fakes.length > 0 && (
           <div className="card card-warn stack" style={{ gap: 4 }}>
             <b>这些人手机上看到的不是真实身份，别说漏：</b>
@@ -461,9 +489,28 @@ export function RoomDealScreen({ seatNs, fakes, onResend, onDone }: {
         <div className="card">
           <SeatList seatNs={seatNs} status={(n) => <span className={st(n) === 'read' ? 'good' : 'dim'}>{STATUS_TEXT[st(n)]}</span>} />
         </div>
+        {hand.length > 0 && (
+          <div className="card stack" style={{ gap: 8 }}>
+            <b>没用手机的人：叫到一边，当面给他看</b>
+            {hand.map((h) => (
+              <div key={h.n} className="row" style={{ flexWrap: 'nowrap', gap: 8 }}>
+                <span className="grow">{seatLabel(h.n)}</span>
+                {h.shown && <span className="good">已看</span>}
+                <button className={`btn btn-sm ${h.shown ? 'btn-ghost' : 'btn-outline'}`} onClick={h.show}>
+                  {h.shown ? '再给他看一次' : '给他看'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {room.err && <p className="card card-warn">{room.err}</p>}
-        {left.length > 0 && (
-          <ConfirmButton className="btn btn-outline btn-block" label="有人没收到？重发给还没看的人" confirmLabel={`再点一次：重新发给 ${left.map(seatLabel).join('、')}`} onConfirm={onResend} />
+        {seatNs.some((n) => st(n) !== 'read') && (
+          <ConfirmButton
+            className="btn btn-outline btn-block"
+            label="有人没收到？重发给还没看的人"
+            confirmLabel={`再点一次：重新发给 ${seatNs.filter((n) => st(n) !== 'read').map(seatLabel).join('、')}`}
+            onConfirm={onResend}
+          />
         )}
       </div>
       <BottomBar>

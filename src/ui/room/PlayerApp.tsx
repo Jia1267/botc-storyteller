@@ -3,6 +3,7 @@ import { ackMsg, answerPick, claimSeat, gotMsg, keepOnline, leaveSeat, roomError
 import { metaSeats, seatLabel, sortMsgs, type EndInfo, type PickAnswer, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
 import { MIN_PAGE_MS, ShowCard, type CardContent } from '../common';
 import { loadPlayed } from '../../archive';
+import { Icon } from '../icons';
 import { AiDay } from './PlayerAi';
 import { EndView, PlayedList } from './EndView';
 import { PublicLog, ScriptRoles, SeatRing } from './PlayerInfo';
@@ -78,7 +79,20 @@ export default function PlayerApp({ code }: { code: string }) {
         {lastView}
       </div>
     ) : (
-      <p className="card card-warn">房间 {code} 不存在，或者已经关了。找说书人要新的链接。</p>
+      <div className="stack">
+        <p className="card card-warn">
+          房间 {code} 不存在，或者已经关了。
+          {code.length === 4 ? '房间号现在是 6 个字母，这是以前的旧链接：' : ''}找说书人要新的二维码或链接。
+        </p>
+        {played.length > 0 && (
+          <button className="btn btn-outline btn-block" onClick={showList}>
+            我玩过的局（{played.length}）
+          </button>
+        )}
+        <a className="btn btn-ghost btn-block" href={location.pathname}>
+          去首页（自己当说书人）
+        </a>
+      </div>
     );
   else {
     body = seat === null ? <PickSeat code={code} uid={uid} meta={meta} seats={seats} stray={stray} kicked={kicked} /> : <Seated code={code} seat={seat} name={mine![1].name} meta={meta} seats={seats} onList={showList} />;
@@ -88,7 +102,9 @@ export default function PlayerApp({ code }: { code: string }) {
         <div className="stack">
           {body}
           <details className="more">
-            <summary>上一局的复盘</summary>
+            <summary>
+              <Icon name="chevronDown" size={18} /> 看上一局的复盘
+            </summary>
             {lastView}
           </details>
         </div>
@@ -98,7 +114,7 @@ export default function PlayerApp({ code }: { code: string }) {
         <div className="stack">
           {body}
           <button className="btn btn-ghost btn-sm" onClick={showList}>
-            这个手机上记下的 {played.length} 局
+            我玩过的局（{played.length}）
           </button>
         </div>
       );
@@ -236,7 +252,8 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
     send.catch((e) => setErr(roomError(e)));
   };
   // 游戏结束：复盘和 MVP 投票（没看完的夜里消息不用再看了）
-  if (meta.phase === 'end' && end)
+  // 只认完整的复盘（说书人新开一局时可能读到不全的）
+  if (meta.phase === 'end' && end && Array.isArray(end.seats))
     return (
       <EndView
         code={code}

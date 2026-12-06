@@ -13,7 +13,7 @@ import {
   puzzleDrunkChoices, boffinChoices, MEZE_WORDS, normalizeOutsiders,
 } from '../engine/setup';
 import { stepRng, type Game } from '../store';
-import { BottomBar, ChoicePanel, Sheet, SeatPicker } from './common';
+import { BottomBar, ChoicePanel, ConfirmButton, Sheet, SeatPicker } from './common';
 import { AddTravellerSheet } from './Travellers';
 import { removeTravellerAtSetup } from '../engine/travellers';
 import { GrimoireCircle } from './Grimoire';
@@ -22,7 +22,7 @@ import { CustomBoard } from './Custom';
 import { Catalog } from './Catalog';
 import { Icon } from './icons';
 import { dealCard } from './dealCard';
-import { RoomCard, useRoom } from './room/hostRoom';
+import { RoomCard, RoomHomeNote, useRoom } from './room/hostRoom';
 
 export function SetupScreen({ g, onRules, onRoles, onSheet }: { g: Game; onRules: () => void; onRoles: () => void; onSheet: () => void }) {
   if (g.s.setupStep === 'script') return <ScriptStep g={g} />;
@@ -43,6 +43,7 @@ function ScriptStep({ g }: { g: Game }) {
           <p className="sub">一步一屏带你主持一整局</p>
         </div>
         <HistoryLinks />
+        <RoomHomeNote />
         <h2 style={{ fontSize: 22 }}>玩哪个剧本？</h2>
         <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => document.getElementById('community')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
           <Icon name="chevronDown" size={18} /> 跳到中文社区剧本（{SCRIPT_LIST.filter((sc) => sc.community).length} 个）
@@ -954,13 +955,25 @@ function DealButton({ g }: { g: Game }) {
       </button>
     );
   const missing = s.seats.filter((x) => !room.seats[x.n]).map((x) => seatName(x.n));
+  // 只发给坐进房间的人；没手机的人发身份时当面给他看，夜里也当面叫醒
   const send = async () => {
-    const ok = await room.deal(Object.fromEntries(s.seats.map((x) => [x.n, dealCard(s, x)])));
+    const ok = await room.deal(Object.fromEntries(s.seats.filter((x) => room.seats[x.n]).map((x) => [x.n, dealCard(s, x)])));
     if (ok) g.commit((st) => startDeal(st));
   };
+  if (missing.length && missing.length < s.seats.length) {
+    const who = missing.length > 3 ? `没入座的 ${missing.length} 人` : missing.join('、');
+    return (
+      <ConfirmButton
+        className="btn btn-primary btn-block"
+        label={`${who}不用手机，开始发身份`}
+        confirmLabel={`再点一次：其他人发到手机，${who}当面看`}
+        onConfirm={send}
+      />
+    );
+  }
   return (
     <button className="btn btn-primary btn-block" disabled={missing.length > 0 || room.busy} onClick={send}>
-      {missing.length ? `还没入座：${missing.join('、')}` : room.busy ? '正在发…' : '把身份发到每个人手机上'}
+      {missing.length ? `还没人入座：让大家扫码` : room.busy ? '正在发…' : '把身份发到每个人手机上'}
     </button>
   );
 }

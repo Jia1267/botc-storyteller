@@ -78,9 +78,10 @@ export const setSeats = (code: string, seatNs: number[], title: string) =>
 
 /** 新开一局：收回所有人的角色和没看的消息、上一局的复盘和 MVP 投票（座位保留） */
 export async function clearPrivate(code: string) {
+  // 复盘先删：开房设备读不到复盘就不会再回写 MVP 票数
+  await remove(ref(db, roomPath(code, 'end')));
   await remove(ref(db, roomPath(code, 'priv')));
   await remove(ref(db, roomPath(code, 'acks')));
-  await remove(ref(db, roomPath(code, 'end')));
   await remove(ref(db, roomPath(code, 'meta', 'ai')));
   await remove(ref(db, roomPath(code, 'meta', 'log')));
 }

@@ -25,7 +25,7 @@ export function PlayedList({ onClose }: { onClose: () => void }) {
       </Overlay>
     );
   return (
-    <Overlay title={`这个手机上记下的 ${list.length} 局`} onClose={onClose}>
+    <Overlay title={`我玩过的局（${list.length}）`} onClose={onClose}>
       <div className="stack">
         <p className="dim">扫码进房间玩完的局，复盘自动存在这台手机的浏览器里。</p>
         {list.length === 0 && <p>还没有。下次扫码进房间玩完一局，复盘会出现在这里。</p>}
@@ -127,8 +127,9 @@ export function EndView({ code, seat, end, seats, title, closed = false, onVote,
         <h3>选 MVP（匿名，不能投自己）</h3>
         {closed || !onVote ? (
           <p className="dim">
-            {vote !== null ? `你投给了 ${name(vote)}。` : ''}投票已经结束
-            {ranked.length > 0 ? `：${ranked.map(([n, v]) => `${seatLabel(Number(n))} ${v} 票`).join('，')}。` : '。'}
+            {vote !== null ? `你投给了 ${name(vote)}。` : ''}
+            {ranked.length > 0 ? `票数：${ranked.map(([n, v]) => `${seatLabel(Number(n))} ${v} 票`).join('，')}。` : '没有人投票。'}
+            这是这台手机最后收到的票数。
           </p>
         ) : vote !== null && pick === null ? (
           <>
@@ -195,7 +196,7 @@ export function EndView({ code, seat, end, seats, title, closed = false, onVote,
       {!stored && <p className="card card-warn">这台手机的浏览器空间满了，这一局没能存下来：房间关了以后就看不到了。</p>}
       {onList && (
         <button className="btn btn-ghost btn-sm" onClick={onList}>
-          这个手机上记下的 {loadPlayed().length} 局
+          我玩过的局（{loadPlayed().length}）
         </button>
       )}
     </div>

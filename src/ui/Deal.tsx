@@ -13,13 +13,18 @@ import { Icon } from './icons';
 /** 发身份：开了房间就同时发到每个人手机上，不然一个一个传手机看 */
 export function DealPhase({ g }: { g: Game }) {
   const room = useRoom();
+  const ui = useUi();
   const s = g.s;
+  // 没手机的人（发身份时没坐进房间）：当面给他看
+  const [shown, setShown] = useState<number[]>([]);
   if (!room.code) return <DealScreen g={g} />;
+  const onPhone = s.seats.filter((x) => room.dealt[x.n]);
   return (
     <RoomDealScreen
-      seatNs={s.seats.map((x) => x.n)}
+      seatNs={onPhone.map((x) => x.n)}
+      hand={s.seats.filter((x) => !room.dealt[x.n]).map((x) => ({ n: x.n, shown: shown.includes(x.n), show: () => ui.showCard(dealCard(s, x), () => setShown((xs) => [...xs, x.n])) }))}
       fakes={fakeShown(s)}
-      onResend={() => room.deal(Object.fromEntries(s.seats.filter((x) => msgStatus(room.acks, x.n, room.dealt[x.n]) !== 'read').map((x) => [x.n, dealCard(s, x)])))}
+      onResend={() => room.deal(Object.fromEntries(onPhone.filter((x) => msgStatus(room.acks, x.n, room.dealt[x.n]) !== 'read').map((x) => [x.n, dealCard(s, x)])))}
       onDone={() => g.commit((st) => finishDeal(st))}
     />
   );

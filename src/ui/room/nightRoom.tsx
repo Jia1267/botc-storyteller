@@ -244,8 +244,11 @@ export function PhoneBar({ send, wait, ready = true, doneLabel = '完成，下�
       {label}
     </button>
   );
+  const extra = send?.on && !send.unsent.length && send.unread.length > 0;
   return (
     <BottomBar wide>
+      {/* 主按钮一行，"重发""他手机不行"放下面一行：手机上三个挤一行，字会一个一个往下排 */}
+      <div className="stack grow" style={{ gap: 8 }}>
       {wait
         ? btn(wait)
         : !ready
@@ -255,14 +258,15 @@ export function PhoneBar({ send, wait, ready = true, doneLabel = '完成，下�
             : send?.on && send.unread.length
               ? btn(`等 ${names(send.unread)} 看完${send.away.length ? `（${names(send.away)} 还没收到）` : ''}`)
               : btn(doneLabel, onDone)}
-      {send?.on && !send.unsent.length && send.unread.length > 0 && (
-        <>
-          <button className="btn btn-ghost" onClick={send.resend}>
+      {extra && (
+        <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+          <button className="btn btn-ghost grow" onClick={send.resend}>
             重发
           </button>
-          <ConfirmButton className="btn btn-ghost" label="他手机不行" confirmLabel="再点一次：改成当面给他看" onConfirm={send.inPerson} />
-        </>
+          <ConfirmButton className="btn btn-ghost grow" label="他手机不行" confirmLabel="再点一次：改成当面给他看" onConfirm={send.inPerson} />
+        </div>
       )}
+      </div>
     </BottomBar>
   );
 }

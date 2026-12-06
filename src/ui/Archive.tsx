@@ -11,6 +11,12 @@ const when = (at?: number) => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
+const mvpText = (votes: Record<string, number>) =>
+  Object.entries(votes)
+    .sort((a, b) => b[1] - a[1])
+    .map(([n, v]) => `${n} 号 ${v} 票`)
+    .join('，');
+
 export function StoryArchive({ onClose }: { onClose: () => void }) {
   const [list] = useState(loadArchive);
   const [open, setOpen] = useState<Archived | null>(null);
@@ -28,6 +34,7 @@ export function StoryArchive({ onClose }: { onClose: () => void }) {
               {s.winner === 'evil' ? '邪恶阵营获胜' : '善良阵营获胜'}
             </h2>
             <p>{s.winReason}</p>
+            {open.mvp && <p className="dim">MVP 投票（{open.mvp.voters} 人投）：{mvpText(open.mvp.votes)}</p>}
           </div>
           <Replay s={s} />
           <button className="btn btn-ghost btn-sm" onClick={() => exportArchived(open)}>

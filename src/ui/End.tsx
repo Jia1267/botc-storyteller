@@ -13,7 +13,7 @@ import { GrimoireCircle } from './Grimoire';
 import { Icon } from './icons';
 import { Emblem } from './Emblem';
 import { drawResult, drawScriptSheet, endWhen, keyMoments } from './result';
-import { archiveGame, askPersist, exportArchived, gameKey, loadArchive, scoreTimeline, track } from '../archive';
+import { archiveGame, archiveMvp, askPersist, exportArchived, gameKey, loadArchive, scoreTimeline, track } from '../archive';
 
 /** 记录按"开局 / 第N夜 / 第N天"分组 */
 function logGroups(log: LogEntry[]) {
@@ -217,8 +217,16 @@ function EndRoom({ s }: { s: GameState }) {
   useEffect(() => {
     if (live && published !== at) latest.current.room.publishEnd(endInfo(latest.current.s));
   }, [live, published, at]);
-  if (!room.code) return null;
   const end = room.meta?.end;
+  // 票数写进「我带过的局」：以后回看也知道 MVP 是谁
+  const mvpKey = end?.at === at ? JSON.stringify([end.mvp ?? {}, end.voters ?? 0]) : '';
+  useEffect(() => {
+    if (mvpKey) {
+      const [votes, voters] = JSON.parse(mvpKey);
+      if (voters) archiveMvp(latest.current.s, votes, voters);
+    }
+  }, [mvpKey]);
+  if (!room.code) return null;
   const ranked = Object.entries(end?.mvp ?? {}).sort((a, b) => b[1] - a[1]);
   const total = s.seats.filter((x) => room.seats[x.n]).length;
   return (

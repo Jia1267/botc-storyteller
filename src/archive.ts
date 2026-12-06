@@ -20,6 +20,8 @@ export interface Archived {
   s: GameState;
   /** 每天/每夜的局势分（导出时一起存，以后校准用） */
   timeline: { night: number; phase: string; score: number }[];
+  /** 开房间打的局：MVP 票数（投票时跟着更新） */
+  mvp?: { votes: Record<string, number>; voters: number };
 }
 
 function readList<T>(key: string): T[] {
@@ -63,12 +65,24 @@ export function scoreTimeline(s: GameState, hist: GameState[]): Archived['timeli
 /** 这一局存进"我带过的局"（同一局再结束一次就替换）；存不下返回 false */
 export function archiveGame(s: GameState, hist: GameState[]): boolean {
   const key = gameKey(s);
-  const list = readList<Archived>(ST_KEY).filter((x) => x.key !== key);
-  list.push({ key, s, timeline: scoreTimeline(s, hist) });
+  const all = readList<Archived>(ST_KEY);
+  // 同一次结束再存一遍（重新打开结束页）：票数留着
+  const mvp = all.find((x) => x.key === key && x.s.endedAt === s.endedAt)?.mvp;
+  const list = all.filter((x) => x.key !== key);
+  list.push({ key, s, timeline: scoreTimeline(s, hist), ...(mvp ? { mvp } : {}) });
   return writeList(ST_KEY, list.slice(-ARCHIVE_MAX));
 }
 
-export const isArchived = (s: GameState) => readList<Archived>(ST_KEY).some((x) => x.key === gameKey(s) && x.s.endedAt === s.endedAt);
+/** MVP 票数变了：写进这一局的存档 */
+export function archiveMvp(s: GameState, votes: Record<string, number>, voters: number) {
+  const list = readList<Archived>(ST_KEY);
+  const x = list.find((a) => a.key === gameKey(s) && a.s.endedAt === s.endedAt);
+  if (!x || JSON.stringify(x.mvp) === JSON.stringify({ votes, voters })) return;
+  x.mvp = { votes, voters };
+  writeList(ST_KEY, list);
+}
+
+export const isArchived =(s: GameState) => readList<Archived>(ST_KEY).some((x) => x.key === gameKey(s) && x.s.endedAt === s.endedAt);
 
 /** 当前这局存不下时让位：删掉最旧的 5 局；没得删返回 false */
 export function trimArchive(): boolean {

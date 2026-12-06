@@ -491,7 +491,8 @@ function DuskStep({ g, s }: { g: Game; s: GameState }) {
   const room = useRoom();
   const phones = phonesOn(room);
   const sleepers = notWakingTonight(s);
-  const away = phones ? s.seats.filter((x) => !x.left && !room.seats[x.n]?.online).map((x) => x.n) : [];
+  const away = phones ? s.seats.filter((x) => !x.left && room.seats[x.n] && !room.seats[x.n].online).map((x) => x.n) : [];
+  const noPhone = phones ? s.seats.filter((x) => !x.left && !room.seats[x.n]).map((x) => x.n) : [];
   return (
     <>
       <SayBox lines={phones ? phoneDuskLines(s.style) : slotLines('dusk', s.style)} title="对所有人说" />
@@ -519,6 +520,7 @@ function DuskStep({ g, s }: { g: Game; s: GameState }) {
         </div>
       )}
       {away.length > 0 && <p className="card card-warn">{seatsText(away)} 的手机现在不在线：让他点亮屏幕、打开网页，会自动接上。</p>}
+      {noPhone.length > 0 && <p className="card card-warn">{seatsText(noPhone)} 没用手机：轮到他的时候，把他叫到一边当面处理（网页会按当面的方式显示这一步）。</p>}
       <BottomBar wide>
         <button className="btn btn-primary btn-block" onClick={() => done({ kind: 'none' })}>
           {phones ? '开始' : '所有人都闭眼了'}
