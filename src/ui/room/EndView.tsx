@@ -11,7 +11,7 @@ export function PlayedList({ onClose }: { onClose: () => void }) {
   useEffect(() => track('played'), []);
   const date = (at: number) => {
     const d = new Date(at);
-    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
   if (open)
     return (
@@ -124,12 +124,11 @@ export function EndView({ code, seat, end, seats, title, closed = false, onVote,
         ))}
       </div>
       <div className="card stack" style={{ gap: 8 }}>
-        <h3>选 MVP（匿名，不能投自己）</h3>
+        <h3>{closed || !onVote ? 'MVP 投票' : '选 MVP（匿名，不能投自己）'}</h3>
         {closed || !onVote ? (
           <p className="dim">
-            {vote !== null ? `你投给了 ${name(vote)}。` : ''}
-            {ranked.length > 0 ? `票数：${ranked.map(([n, v]) => `${seatLabel(Number(n))} ${v} 票`).join('，')}。` : '没有人投票。'}
-            这是这台手机最后收到的票数。
+            {vote !== null ? (end.mvp?.[vote] ? `你投给了 ${name(vote)}。` : `你投给了 ${name(vote)}，但这一票没来得及算进去。`) : ''}
+            {ranked.length > 0 ? `票数：${ranked.map(([n, v]) => `${seatLabel(Number(n))} ${v} 票`).join('，')}。这是这台手机最后收到的票数。` : vote === null ? '这台手机没有收到任何票数。' : ''}
           </p>
         ) : vote !== null && pick === null ? (
           <>

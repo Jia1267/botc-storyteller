@@ -107,6 +107,9 @@ export default function PlayerApp({ code }: { code: string }) {
             </summary>
             {lastView}
           </details>
+          <button className="btn btn-ghost btn-sm" onClick={showList}>
+            我玩过的局（{played.length}）
+          </button>
         </div>
       );
     else if (played.length && meta.phase === 'lobby')

@@ -18,6 +18,8 @@ interface Saved {
   code: string;
   /** 每个座位的"你的角色"消息 id（刷新后还能看到谁看完了） */
   dealt?: Record<string, string>;
+  /** 没手机、当面看过身份的座位（刷新后还记得） */
+  shown?: number[];
 }
 
 const loadSaved = (): Saved | null => {
@@ -49,6 +51,9 @@ export interface HostRoom {
   err: string | null;
   busy: boolean;
   dealt: Record<string, string>;
+  /** 没手机、当面看过身份的座位 */
+  shown: number[];
+  markShown(n: number): void;
   open(): Promise<void>;
   close(): Promise<void>;
   free(n: number): Promise<void>;
@@ -229,6 +234,10 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       err,
       busy,
       dealt: saved?.dealt ?? {},
+      shown: saved?.shown ?? [],
+      markShown: (n) => {
+        if (code) save({ ...saved, code, shown: [...new Set([...(saved?.shown ?? []), n])] });
+      },
       offline,
       setOffline,
       open: async () => {
@@ -262,7 +271,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
           // 房间阶段不在这里改：等游戏进入发身份阶段，由上面的同步统一改成"游戏中"
           const ids = await api.dealRoles(code, cards);
           // 只重发给部分人时，其他人的记录保留
-          save({ code, dealt: { ...(saved?.dealt ?? {}), ...Object.fromEntries(Object.entries(ids).map(([n, id]) => [n, id])) } });
+          save({ ...saved, code, dealt: { ...(saved?.dealt ?? {}), ...Object.fromEntries(Object.entries(ids).map(([n, id]) => [n, id])) } });
           setBusy(false);
           return true;
         } catch (e) {

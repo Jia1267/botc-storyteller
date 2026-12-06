@@ -530,6 +530,13 @@ export function phoneDuskLines(style: 'simple' | 'atmo'): string[] {
     : ['夜幕降临，钟楼敲响了午夜的钟声。', '请大家低头看自己的手机，别让旁人看到屏幕……', '黑暗里，有人醒着。'];
 }
 
+/** 有人没用手机：大家都低头（用手机的看手机，没手机的闭眼），拍肩叫醒没手机的人别人看不到 */
+export function mixedDuskLines(style: 'simple' | 'atmo'): string[] {
+  return style === 'simple'
+    ? ['入夜了。所有人都低下头：用手机的人看自己的手机，屏幕别给别人看；没用手机的人闭上眼睛。']
+    : ['夜幕降临，钟楼敲响了午夜的钟声。', '所有人都低下头：用手机的人看着自己的手机，没用手机的人闭上眼睛……', '黑暗里，有人醒着。'];
+}
+
 export function librarianZeroLines(style: 'simple' | 'atmo'): string[] {
   return style === 'simple' ? ['场上没有外来者。'] : ['书架深处的名单上……一个外来者也没有。'];
 }

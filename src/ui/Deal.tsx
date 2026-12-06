@@ -15,14 +15,15 @@ export function DealPhase({ g }: { g: Game }) {
   const room = useRoom();
   const ui = useUi();
   const s = g.s;
-  // 没手机的人（发身份时没坐进房间）：当面给他看
-  const [shown, setShown] = useState<number[]>([]);
   if (!room.code) return <DealScreen g={g} />;
   const onPhone = s.seats.filter((x) => room.dealt[x.n]);
+  // 没手机的人（发身份时没坐进房间）：当面给他看；看过的记在本机，刷新也还在
   return (
     <RoomDealScreen
       seatNs={onPhone.map((x) => x.n)}
-      hand={s.seats.filter((x) => !room.dealt[x.n]).map((x) => ({ n: x.n, shown: shown.includes(x.n), show: () => ui.showCard(dealCard(s, x), () => setShown((xs) => [...xs, x.n])) }))}
+      hand={s.seats
+        .filter((x) => !room.dealt[x.n])
+        .map((x) => ({ n: x.n, shown: room.shown.includes(x.n), show: () => ui.showCard({ ...dealCard(s, x), title: `${seatName(x.n)} 的身份` }, () => room.markShown(x.n)) }))}
       fakes={fakeShown(s)}
       onResend={() => room.deal(Object.fromEntries(onPhone.filter((x) => msgStatus(room.acks, x.n, room.dealt[x.n]) !== 'read').map((x) => [x.n, dealCard(s, x)])))}
       onDone={() => g.commit((st) => finishDeal(st))}

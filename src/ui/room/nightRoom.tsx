@@ -2,7 +2,7 @@
 // - 要选人的步骤：一进这一步就把"选几个人"（或选角色、是否、写一句话）发到他手机上，他选的人自动填到这一步（说书人可以改），选完才能下一步；
 // - 要给信息的步骤：说书人确认后点「发给 N 号」，他点了"看完了"才能下一步；
 // - 今晚没有行动的人：在夜里随机某一步收到"今晚你没有行动"，这样谁也看不出谁有行动。天亮要等所有人都点完。
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { demonSeat, seatName, teamOf, wakesAs } from '../../engine/core';
 import { currentSlot, minionSeats, pendingActors, shouldRun, slotActor, slotsFor } from '../../engine/flow';
 import type { GameState, Seat, SlotId } from '../../engine/types';
@@ -201,6 +201,23 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
 }
 
 export type PhoneSend = ReturnType<typeof usePhoneSend>;
+
+/** 现在是第几夜第几步（"你要做"里判断这一步的消息发出去了没有） */
+export const StepCtx = createContext<{ night: number; step: number } | null>(null);
+
+/** "你要做"里的发送说明：没发时写「点发给 X」，发出去以后改成"已经发给 X" */
+export function SendLine({ ns, what }: { ns: number[]; what: ReactNode }) {
+  const room = useRoom();
+  const st = useContext(StepCtx);
+  const sent =
+    !!st && phonesOn(room) && ns.length > 0 && ns.every((n) => Object.values(room.msgs[n] ?? {}).some((m) => m.id.startsWith(`N${st.night}-${st.step}-${n}-`) && !m.ask));
+  return (
+    <>
+      {sent ? `已经发给 ${names(ns)}：` : `点「发给 ${names(ns)}」：`}
+      {what}
+    </>
+  );
+}
 
 /** 发给 n 号的一张卡（附带"小声说"的话） */
 export const infoTo = (n: number, card: CardContent, lines?: string[], tag = 'info', role?: CardContent): PhoneItem => ({

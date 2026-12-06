@@ -25,7 +25,7 @@ import {
   SEATS_COUNT, choirboyChoices, farmerChoices, kingChoices, knightChoices, nobleChoices, priestessChoices, seatsVerdict, shugenjaChoices, shugenjaSteps,
   stewardChoices, type SeatsKind, huntsmanBecomeChoices, legionChoices, viChoices,
 } from '../engine/info';
-import { SLOT_TITLE, abilityNoSetup, dawnLines, hadikhiaLifeLines, librarianZeroLines, lilmonstaPhoneLines, phoneDuskLines, slotLines } from '../engine/scripts';
+import { SLOT_TITLE, abilityNoSetup, dawnLines, hadikhiaLifeLines, librarianZeroLines, lilmonstaPhoneLines, mixedDuskLines, phoneDuskLines, slotLines } from '../engine/scripts';
 import type { GameState, Seat, SlotId } from '../engine/types';
 import { stepRng, type Game } from '../store';
 import { BottomBar, ChoicePanel, ConfirmButton, DoBox, LeanTag, SayBox, SeatPicker, Sheet, TableCtx, TwoChoice, drunkWhy, roleCard, seatMarks, usePoint, useUi } from './common';
@@ -34,7 +34,7 @@ import { GrimoirePanel, spyRows } from './Grimoire';
 import { Icon } from './icons';
 import { KlutzPrompt, MoonchildPrompt, PixiePrompt, promptPending } from './Prompts';
 import { useRoom } from './room/hostRoom';
-import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem } from './room/nightRoom';
+import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepCtx } from './room/nightRoom';
 
 interface StepProps {
   g: Game;
@@ -72,7 +72,9 @@ export function NightScreen({ g }: { g: Game }) {
           </h2>
           {actor && !(slot === 'lunatic' && s.night === 1) && slot !== 'farmer' && slot !== 'barista' && !(slot === 'king' && s.night === 1) && <ActorLine s={s} actor={actor} slot={eff} />}
         </div>
-        <SlotBody g={g} s={s} slot={eff} actor={actor} />
+        <StepCtx.Provider value={{ night: s.night, step: s.ns!.slot }}>
+          <SlotBody g={g} s={s} slot={eff} actor={actor} />
+        </StepCtx.Provider>
       </div>
       {s.ns!.goonInform && <GoonInformSheet g={g} />}
       <NightPhones s={s} />
@@ -198,7 +200,7 @@ const becomes = (n: number, r: RoleId, evil: boolean, lines?: string[]): PhoneIt
 /** 角色表上的选项（手机上选角色用） */
 const roleOpts = (rs: RoleId[]) => rs.map((r) => ({ id: r, label: roleName(r), evil: teamOf(r) === 'minion' || teamOf(r) === 'demon' }));
 /** 手机上"这一步怎么做"：只说要点什么 */
-const sendTo = (ns: number[], what: string) => `点「发给 ${ns.map(seatName).join('、')}」：${what}`;
+const sendTo = (ns: number[], what: ReactNode) => <SendLine ns={ns} what={what} />;
 const seatsText = (ns: number[]) => ns.map((n) => `${seatName(n)}`).join('、');
 
 function useDone(g: Game) {
@@ -495,10 +497,15 @@ function DuskStep({ g, s }: { g: Game; s: GameState }) {
   const noPhone = phones ? s.seats.filter((x) => !x.left && !room.seats[x.n]).map((x) => x.n) : [];
   return (
     <>
-      <SayBox lines={phones ? phoneDuskLines(s.style) : slotLines('dusk', s.style)} title="对所有人说" />
+      <SayBox lines={phones ? (noPhone.length ? mixedDuskLines(s.style) : phoneDuskLines(s.style)) : slotLines('dusk', s.style)} title="对所有人说" />
       <DoBox
         items={[
-          ...(phones
+          ...(phones && noPhone.length
+            ? [
+                '所有人都低着头：用手机的人看自己的手机（活着的人今晚都会收到消息，看完点"看完了"），没用手机的人闭上眼睛。低着头就看不到谁被叫醒。',
+                '接下来按网页顺序一步一步走：用手机的人发到他手机上；轮到没用手机的人，轻拍他的肩膀当面处理，不要出声叫名字。',
+              ]
+            : phones
             ? [
                 '不用闭眼：每个人看自己的手机。活着的人今晚都会收到消息（没有行动的人收到"今晚你没有行动"），看完点"看完了"。之前就死了的人通常收不到，不用等他们。',
                 '接下来按网页顺序一步一步走，要选人的会直接发到他手机上。',
@@ -520,7 +527,7 @@ function DuskStep({ g, s }: { g: Game; s: GameState }) {
         </div>
       )}
       {away.length > 0 && <p className="card card-warn">{seatsText(away)} 的手机现在不在线：让他点亮屏幕、打开网页，会自动接上。</p>}
-      {noPhone.length > 0 && <p className="card card-warn">{seatsText(noPhone)} 没用手机：轮到他的时候，把他叫到一边当面处理（网页会按当面的方式显示这一步）。</p>}
+      {noPhone.length > 0 && <p className="card card-warn">{seatsText(noPhone)} 没用手机：轮到他的时候，网页会按当面的方式显示这一步。</p>}
       <BottomBar wide>
         <button className="btn btn-primary btn-block" onClick={() => done({ kind: 'none' })}>
           {phones ? '开始' : '所有人都闭眼了'}
@@ -553,7 +560,7 @@ function MinionInfoStep({ g, s }: { g: Game; s: GameState }) {
   if (phone.on)
     return (
       <>
-        <DoBox items={[`点「发给 ${ms}」：爪牙的手机上会显示恶魔是谁${one ? '' : '、其他爪牙是谁'}。`, mg ? `${seatName(mg.n)} 是魔术师：爪牙会看到两个"恶魔"，别说出来。` : null]} />
+        <DoBox items={[sendTo(minions.map((x) => x.n), `爪牙的手机上会显示恶魔是谁${one ? '' : '、其他爪牙是谁'}。`), mg ? `${seatName(mg.n)} 是魔术师：爪牙会看到两个"恶魔"，别说出来。` : null]} />
         <p className="dim">7 人及以上才有这一步。</p>
         <PhoneBar send={phone} onDone={() => done({ kind: 'none' })} />
       </>
@@ -608,7 +615,7 @@ function DemonInfoStep({ g, s }: { g: Game; s: GameState }) {
   if (phone.on)
     return (
       <>
-        <DoBox items={[`点「发给 ${seatName(d.n)}」：恶魔的手机上会先显示${ms ? `他的爪牙（${ms}），再显示` : ''}三个伪装角色。`]} />
+        <DoBox items={[sendTo([d.n], `恶魔的手机上会先显示${ms ? `他的爪牙（${ms}），再显示` : ''}三个伪装角色。`)]} />
         {!ms && !poppy && <p className="dim">唯一的爪牙是提线木偶，下一步再单独告诉恶魔。</p>}
         {poppy && <p className="dim">罂粟种植者在场：恶魔不知道爪牙是谁，只给他看三个伪装。</p>}
         {mg && !poppy && <p className="dim">{seatName(mg.n)} 是魔术师：恶魔会以为他也是爪牙，别说出来。</p>}
@@ -790,12 +797,12 @@ function TargetStep({
       <p className="dim">{note}</p>
       {exorcisedDemon && extra.on && (
         <Reveal key={exorcisedDemon}>
-          <DoBox title="他选中了恶魔" items={[`点「发给 ${seatName(exorcisedDemon)}」：恶魔手机上会显示驱魔人是 ${seatName(actor.n)}，今晚他不用醒。`]} />
+          <DoBox title="他选中了恶魔" items={[sendTo([exorcisedDemon], `恶魔手机上会显示驱魔人是 ${seatName(actor.n)}，今晚他不用醒。`)]} />
         </Reveal>
       )}
       {preachedMinion && extra.on && (
         <Reveal key={preachedMinion}>
-          <DoBox title="他选中了爪牙" items={[`点「发给 ${seatName(preachedMinion)}」：那个爪牙手机上会显示传教士选中了他，他从现在起没有能力。`]} />
+          <DoBox title="他选中了爪牙" items={[sendTo([preachedMinion], `那个爪牙手机上会显示传教士选中了他，他从现在起没有能力。`)]} />
         </Reveal>
       )}
       {exorcisedDemon && !extra.on && (
@@ -921,7 +928,7 @@ function PairStep({ g, s, actor, kind }: StepProps & { kind: PairKind }) {
     <>
       <ChoicePanel s={s} choices={choices} sel={sel} rec={rec} onSel={setSel} manual={manual} />
       {phoneOn ? (
-        <DoBox items={[`确认上面的信息，点「发给 ${seatName(actor.n)}」：他手机上会显示${value?.role ? '这两个座位号和角色' : '"场上没有外来者"'}。`]} />
+        <DoBox items={[sendTo([actor.n], `他手机上会显示${value?.role ? '这两个座位号和角色' : '"场上没有外来者"'}。`)]} />
       ) : (
         <>
           <DoBox items={items} />
@@ -986,7 +993,7 @@ function NumberStep({ g, s, actor, kind }: StepProps & { kind: 'chef' | 'empath'
       )}
       <ChoicePanel s={s} choices={choices} sel={sel} rec={rec} onSel={setSel} manual={manual} manualLabel="手动选数字" />
       {phoneOn ? (
-        <DoBox items={[`确认上面的数字，点「发给 ${seatName(actor.n)}」：他手机上会显示这个数字。`]} />
+        <DoBox items={[sendTo([actor.n], `他手机上会显示这个数字。`)]} />
       ) : (
         <>
           <DoBox
@@ -1060,7 +1067,7 @@ function FortuneAnswer({ g, s, actor, picks, wait }: StepProps & { picks: [numbe
     <>
       <ChoicePanel s={s} choices={choices} sel={sel} rec={rec} onSel={(i) => i >= 0 && setSel(i)} />
       {phoneOn ? (
-        <DoBox items={[<>点「发给 {seatName(actor.n)}」：他手机上会显示<b>{c.value ? '有恶魔' : '没有恶魔'}</b>。</>]} />
+        <DoBox items={[sendTo([actor.n], <>他手机上会显示<b>{c.value ? '有恶魔' : '没有恶魔'}</b>。</>)]} />
       ) : (
         <DoBox items={[c.value ? <><b>点头</b>：有恶魔。</> : <><b>摇头</b>：没有恶魔。</>, sleep]} />
       )}
@@ -1087,7 +1094,7 @@ function SpyStep({ g, s, actor }: StepProps) {
   if (phone.on)
     return (
       <>
-        <DoBox items={[`点「发给 ${seatName(actor.n)}」：间谍手机上会显示整本魔典（每个座位的角色和状态、恶魔伪装），他看完点"看完了"。`]} />
+        <DoBox items={[sendTo([actor.n], `间谍手机上会显示整本魔典（每个座位的角色和状态、恶魔伪装），他看完点"看完了"。`)]} />
         <Tips role="spy" />
         <PhoneBar send={phone} onDone={() => done({ kind: 'none' })} />
       </>
@@ -1116,7 +1123,7 @@ function NewDemonStep({ g, s, actor }: StepProps) {
   if (phone.on)
     return (
       <>
-        <DoBox items={[`点「发给 ${seatName(actor.n)}」：他手机上会显示"你现在是${roleName(r)}"，"看我的角色"也换成${roleName(r)}。`, '下一步就是恶魔这一步（他今晚就可以杀人）。']} />
+        <DoBox items={[sendTo([actor.n], `他手机上会显示"你现在是${roleName(r)}"，"看我的角色"也换成${roleName(r)}。`), '下一步就是恶魔这一步（他今晚就可以杀人）。']} />
         <PhoneBar send={phone} onDone={() => done({ kind: 'none' })} />
       </>
     );
@@ -1207,7 +1214,7 @@ function ImpOutcome({ g, s, actor, target, slot, wait }: StepProps & { target: n
         </>
       )}
       {phoneBar ? (
-        <DoBox items={[passTo ? `点「发给 ${seatName(passTo)}」：他手机上会显示"你现在是${dname}"，"看我的角色"也换成${dname}。` : null, '天亮时再统一宣布死讯。']} />
+        <DoBox items={[passTo ? sendTo([passTo], `他手机上会显示"你现在是${dname}"，"看我的角色"也换成${dname}。`) : null, '天亮时再统一宣布死讯。']} />
       ) : (
         <DoBox items={items} />
       )}
@@ -1305,7 +1312,7 @@ function RevealAnswer({ g, s, actor, kind, subject, wait }: StepProps & { kind: 
     <>
       <ChoicePanel s={s} choices={choices} sel={sel} rec={rec} onSel={setSel} manual={manual} />
       {phoneOn ? (
-        <DoBox items={[`确认上面的角色，点「发给 ${seatName(actor.n)}」：他手机上会显示"${title}……"。`]} />
+        <DoBox items={[sendTo([actor.n], `他手机上会显示"${title}……"。`)]} />
       ) : (
         <>
           <DoBox items={[kind === 'undertaker' ? wake(actor.n) : null, '点「给他看」展示角色。', sleep]} />
