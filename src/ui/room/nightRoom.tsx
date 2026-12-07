@@ -169,6 +169,14 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
   const unsent = xs.filter((_, i) => sts[i] === 'none' || sts[i] === 'changed');
   const unread = xs.filter((_, i) => sts[i] !== 'read');
   const [busy, setBusy] = useState(false);
+  // 告诉"你要做"哪些人发出去以后又改了
+  const setChanged = useContext(StepCtx)?.setChanged;
+  const chKey = xs.filter((_, i) => sts[i] === 'changed').map((x) => x.n).join();
+  useEffect(() => {
+    if (!setChanged) return;
+    setChanged(chKey ? chKey.split(',').map(Number) : []);
+    return () => setChanged([]);
+  }, [chKey, setChanged]);
   return {
     on,
     changed: sts.includes('changed'),
@@ -203,7 +211,12 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
 export type PhoneSend = ReturnType<typeof usePhoneSend>;
 
 /** 现在是第几夜第几步（"你要做"里判断这一步的消息发出去了没有） */
-export const StepCtx = createContext<{ night: number; step: number } | null>(null);
+export const StepCtx = createContext<{ night: number; step: number; changed: number[]; setChanged: (ns: number[]) => void } | null>(null);
+/** 包住这一步：记下"发出去以后又改了给法"的座位，"你要做"跟着改说法 */
+export function StepProvider({ night, step, children }: { night: number; step: number; children: ReactNode }) {
+  const [changed, setChanged] = useState<number[]>([]);
+  return <StepCtx.Provider value={{ night, step, changed, setChanged }}>{children}</StepCtx.Provider>;
+}
 
 /** "你要做"里的发送说明：没发时写「点发给 X」，发出去以后改成"已经发给 X" */
 export function SendLine({ ns, what }: { ns: number[]; what: ReactNode }) {
@@ -211,9 +224,11 @@ export function SendLine({ ns, what }: { ns: number[]; what: ReactNode }) {
   const st = useContext(StepCtx);
   const sent =
     !!st && phonesOn(room) && ns.length > 0 && ns.every((n) => Object.values(room.msgs[n] ?? {}).some((m) => m.id.startsWith(`N${st.night}-${st.step}-${n}-`) && !m.ask));
+  // 发出去以后又换了给法：手机上还是旧的，要重发
+  const changed = sent && ns.some((n) => st!.changed.includes(n));
   return (
     <>
-      {sent ? `已经发给 ${names(ns)}：` : `点「发给 ${names(ns)}」：`}
+      {changed ? `你改了给法，点「改了：重新发给 ${names(ns)}」：` : sent ? `已经发给 ${names(ns)}：` : `点「发给 ${names(ns)}」：`}
       {what}
     </>
   );

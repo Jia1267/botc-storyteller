@@ -47,7 +47,8 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2200);
+    // 字多的停久一点，来得及读完
+    const t = setTimeout(() => setToast(null), Math.max(2200, toast.length * 150));
     return () => clearTimeout(t);
   }, [toast]);
 

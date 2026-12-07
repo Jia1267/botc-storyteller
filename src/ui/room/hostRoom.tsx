@@ -186,8 +186,9 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
   // 白天还是夜晚：手机上跟着显示
   const time = phase === 'night' ? 'night' : phase === 'day' ? 'day' : null;
   useEffect(() => {
-    if (!code || !meta || !time || meta.time === time) return;
-    loadApi().then((api) => api.setMetaKey(code, 'time', time).catch((e) => setErr(api.roomError(e))));
+    // 开局、发身份时还没有白天黑夜：把上一局留下的清掉，免得手机上写"现在是白天"
+    if (!code || !meta || (meta.time ?? null) === time) return;
+    loadApi().then((api) => api.setMetaKey(code, 'time', time ?? undefined).catch((e) => setErr(api.roomError(e))));
   }, [code, meta, time]);
 
   // AI 带到一半换成真人说书人：收掉 AI 的公开进度，公开记录留给手机；死人的票真人局不记，在记录里写清楚谁用掉了
@@ -410,7 +411,7 @@ export function RoomJoin({ seatNs }: { seatNs: number[] }) {
           <Qr text={link} />
         </Suspense>
         <b style={{ fontSize: 22, letterSpacing: '0.1em' }}>房间 {room.code}</b>
-        <input className="input" readOnly value={link} onFocus={(e) => e.target.select()} />
+        <input className="input" readOnly aria-label="房间链接" value={link} onFocus={(e) => e.target.select()} />
         {/^(localhost|127\.)/.test(location.hostname) && <p className="card card-warn">这台设备是用 localhost 打开的，手机扫码进不来。</p>}
       </div>
       <p className="card card-warn">{SEAT_TIP}</p>
@@ -435,10 +436,11 @@ export function RoomSheet({ seatNs, onClose }: { seatNs: number[]; onClose: () =
           <Suspense fallback={<div style={{ width: 220, height: 220 }} />}>
             <Qr text={link} />
           </Suspense>
-          <input className="input" readOnly value={link} onFocus={(e) => e.target.select()} />
+          <input className="input" readOnly aria-label="房间链接" value={link} onFocus={(e) => e.target.select()} />
           {/^(localhost|127\.)/.test(location.hostname) && <p className="card card-warn">这台设备是用 localhost 打开的，手机扫码进不来。</p>}
         </div>
-        <p className="dim">{SEAT_TIP}</p>
+        {/* 游戏中不用再讲怎么数座位：只看谁在线 */}
+        <p className="dim">{inGame ? '绿点是在线，灰点是手机断线。没用手机的人当面处理。' : SEAT_TIP}</p>
         <SeatList seatNs={list} />
         <ConfirmButton
           label="关闭房间"
@@ -465,15 +467,15 @@ function SeatList({ seatNs, status }: { seatNs: number[]; status?: (n: number) =
           <div key={n} className="row" style={{ flexWrap: 'nowrap', gap: 8 }}>
             <span style={{ width: 10, height: 10, borderRadius: 5, flex: 'none', background: x ? (x.online ? 'var(--good)' : 'var(--text-3)') : 'transparent', border: '1px solid var(--text-3)' }} />
             <span className="grow">
-              {seatLabel(n)} {x ? x.name || '' : <span className="dim">没人</span>}
-              {x && !x.online && <span className="dim"> · 断线</span>}
+              {seatLabel(n)} {x ? x.name || '' : <span className="dim">{room.meta?.phase === 'game' ? '没用手机（当面）' : '没人'}</span>}
+              {x && <span className="dim">{x.online ? ' · 在线' : ' · 断线'}</span>}
             </span>
             {status?.(n)}
             {x && !status &&
               (room.meta?.phase === 'game' ? (
-                <ConfirmButton className="btn btn-ghost btn-sm" label="空出" confirmLabel="再点一次：让他离座" onConfirm={() => room.free(n)} />
+                <ConfirmButton className="btn btn-ghost btn-sm" label="空出" ariaLabel={`空出 ${seatLabel(n)}`} confirmLabel="再点一次：让他离座" onConfirm={() => room.free(n)} />
               ) : (
-                <button className="btn btn-ghost btn-sm" onClick={() => room.free(n)}>
+                <button className="btn btn-ghost btn-sm" aria-label={`空出 ${seatLabel(n)}`} onClick={() => room.free(n)}>
                   空出
                 </button>
               ))}

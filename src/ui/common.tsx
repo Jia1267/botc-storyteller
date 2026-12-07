@@ -192,7 +192,7 @@ export function useEscape(onClose: () => void, box: RefObject<HTMLElement | null
 }
 
 /** 两次点击才生效的危险按钮 */
-export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn btn-danger btn-block' }: { label: string; confirmLabel: string; onConfirm: () => void; className?: string }) {
+export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn btn-danger btn-block', ariaLabel }: { label: string; confirmLabel: string; onConfirm: () => void; className?: string; ariaLabel?: string }) {
   const [armed, setArmed] = useState(false);
   // 第二下要隔开半秒才算：手指一抖连点两下不会直接生效。这半秒按钮变灰，看得出还不能点
   const [ready, setReady] = useState(false);
@@ -210,7 +210,7 @@ export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn
     };
   }, [armed]);
   return (
-    <button className={`${className}${armed ? ' armed' : ''}`} disabled={armed && !ready} onClick={() => (!armed ? setArmed(true) : ready && onConfirm())}>
+    <button className={`${className}${armed ? ' armed' : ''}`} disabled={armed && !ready} aria-label={armed ? undefined : ariaLabel} onClick={() => (!armed ? setArmed(true) : ready && onConfirm())}>
       {armed ? confirmLabel : label}
     </button>
   );

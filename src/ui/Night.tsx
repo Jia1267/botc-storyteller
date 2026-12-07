@@ -34,7 +34,7 @@ import { GrimoirePanel, spyRows } from './Grimoire';
 import { Icon } from './icons';
 import { KlutzPrompt, MoonchildPrompt, PixiePrompt, promptPending } from './Prompts';
 import { useRoom } from './room/hostRoom';
-import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepCtx } from './room/nightRoom';
+import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepProvider } from './room/nightRoom';
 
 interface StepProps {
   g: Game;
@@ -72,9 +72,9 @@ export function NightScreen({ g }: { g: Game }) {
           </h2>
           {actor && !(slot === 'lunatic' && s.night === 1) && slot !== 'farmer' && slot !== 'barista' && !(slot === 'king' && s.night === 1) && <ActorLine s={s} actor={actor} slot={eff} />}
         </div>
-        <StepCtx.Provider value={{ night: s.night, step: s.ns!.slot }}>
+        <StepProvider night={s.night} step={s.ns!.slot}>
           <SlotBody g={g} s={s} slot={eff} actor={actor} />
-        </StepCtx.Provider>
+        </StepProvider>
       </div>
       {s.ns!.goonInform && <GoonInformSheet g={g} />}
       <NightPhones s={s} />

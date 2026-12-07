@@ -25,8 +25,8 @@ type Live = { code: string; seat: number; role: CardContent; at: number };
 const loadLive = (code: string): Live | null => {
   try {
     const x = JSON.parse(localStorage.getItem(LIVE_KEY) ?? 'null') as Live | null;
-    // 房间两天就过期了，更早的不算
-    return x && x.code === code && Date.now() - x.at < 2 * 864e5 ? x : null;
+    // 当面打完一局用不了半天：更早的不算（关房后收不到游戏结束，只能靠时间）
+    return x && x.code === code && Date.now() - x.at < 12 * 36e5 ? x : null;
   } catch {
     return null;
   }
@@ -102,7 +102,11 @@ export default function PlayerApp({ code }: { code: string }) {
   else if (meta === null && (inGame.current || live))
     body = (
       <div className="stack">
-        <p className="card card-warn">说书人关掉了房间 {code}：这一局还没结束，接下来改成当面进行。放下手机，看说书人，等他叫你。</p>
+        <p className="card card-warn">
+          {inGame.current
+            ? `说书人关掉了房间 ${code}：这一局还没结束，接下来改成当面进行。放下手机，看说书人，等他叫你。`
+            : `说书人在游戏中关掉了房间 ${code}，这一局后面改成了当面进行。还在玩的话，听说书人的；已经打完了就不用管这一页。`}
+        </p>
         {live && (
           <button className="btn btn-outline btn-block" onClick={() => setShowLive(true)}>
             看我的角色（{seatLabel(live.seat)}）
