@@ -69,9 +69,22 @@ export default function PlayerApp({ code }: { code: string }) {
   const last = meta?.phase === 'end' && seat !== null ? null : (played.find((p) => p.code === code) ?? null);
   const lastView = last && <EndView code={code} seat={last.seat} end={last.end} seats={last.seats} title={last.title} closed onList={showList} />;
 
+  // 游戏进行中房间被关：说书人改成当面带了，这一局没结束
+  const inGame = useRef(false);
+  if (meta) inGame.current = meta.phase === 'game';
+
   let body;
   if (err) body = <p className="card card-warn">{err}</p>;
   else if (meta === undefined || !uid) body = <p className="dim">正在连接房间 {code}…</p>;
+  else if (meta === null && inGame.current)
+    body = (
+      <div className="stack">
+        <p className="card card-warn">说书人关掉了房间 {code}：这一局还没结束，接下来改成当面进行。放下手机，看说书人，等他叫你。</p>
+        <a className="btn btn-ghost btn-block" href={location.pathname}>
+          去首页
+        </a>
+      </div>
+    );
   else if (meta === null)
     body = last ? (
       <div className="stack">
@@ -105,7 +118,7 @@ export default function PlayerApp({ code }: { code: string }) {
             <summary>
               <Icon name="chevronDown" size={18} /> 看上一局的复盘
             </summary>
-            {lastView}
+            {last && <EndView code={code} seat={last.seat} end={last.end} seats={last.seats} title={last.title} closed />}
           </details>
           <button className="btn btn-ghost btn-sm" onClick={showList}>
             我玩过的局（{played.length}）
@@ -185,7 +198,7 @@ function PickSeat({ code, uid, meta, seats, stray, kicked }: { code: string; uid
         {metaSeats(meta).map((n) => {
           const x = seats[n];
           return (
-            <button key={n} className="pick-seat" disabled={busy || !!x} onClick={() => take(n)}>
+            <button key={n} className="pick-seat" disabled={busy || !!x} aria-label={`${seatLabel(n)}${x ? `，${x.name || '有人了'}` : ''}`} onClick={() => take(n)}>
               <b>{seatLabel(n)}</b>
               <small>{x ? x.name || '有人了' : ''}</small>
             </button>

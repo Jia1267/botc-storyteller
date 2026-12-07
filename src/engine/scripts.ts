@@ -557,14 +557,14 @@ export const abilityNoSetup = (text: string) => text.replace(/\s*\[[^\]]*\]/g, '
 
 export function dawnLines(
   deaths: number[], style: 'simple' | 'atmo',
-  extra: { fear?: boolean; leviathanDay?: number; hadikhia?: { picks: number[]; alive: boolean[] }; banshee?: number; revived?: number[]; phones?: boolean } = {},
+  extra: { fear?: boolean; leviathanDay?: number; hadikhia?: { picks: number[]; alive: boolean[] }; banshee?: number; revived?: number[]; phones?: boolean; mixed?: boolean } = {},
 ): string[] {
   const list = deaths.map((n) => `${seatName(n)}`).join('、');
   // 房间里玩夜里没人闭眼：不说"睁眼"
   const out =
     style === 'simple'
-      ? [extra.phones ? '天亮了，大家可以放下手机了。' : '天亮了，大家请睁眼。', deaths.length ? `昨晚，${list} 死了。` : '昨晚是平安夜，没有人死亡。']
-      : [extra.phones ? '晨光刺破了黑夜，大家抬起头来。' : '晨光刺破了黑夜，大家请睁开眼睛。', deaths.length ? `可惜，昨夜 ${list} 再也没有醒来……` : '昨夜，钟楼小镇平安无事。'];
+      ? [extra.mixed ? '天亮了，大家抬起头，没用手机的人请睁眼。' : extra.phones ? '天亮了，大家可以放下手机了。' : '天亮了，大家请睁眼。', deaths.length ? `昨晚，${list} 死了。` : '昨晚是平安夜，没有人死亡。']
+      : [extra.mixed ? '晨光刺破了黑夜，大家抬起头来，闭着眼的人请睁开眼睛。' : extra.phones ? '晨光刺破了黑夜，大家抬起头来。' : '晨光刺破了黑夜，大家请睁开眼睛。', deaths.length ? `可惜，昨夜 ${list} 再也没有醒来……` : '昨夜，钟楼小镇平安无事。'];
   if (extra.fear) out.push('恐惧之灵选择了一名新的目标。');
   const hk = extra.hadikhia;
   if (hk?.picks.length)

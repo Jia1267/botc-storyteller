@@ -24,7 +24,7 @@ export function StoryArchive({ onClose }: { onClose: () => void }) {
   if (open) {
     const s = open.s;
     return (
-      <Overlay title={`${scriptOf(s).name} · ${when(s.endedAt)}`} onClose={() => setOpen(null)}>
+      <Overlay title={`${scriptOf(s).name} · ${when(s.endedAt)}`} onClose={onClose}>
         <div className="stack">
           <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setOpen(null)}>
             回到我带过的局

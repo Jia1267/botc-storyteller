@@ -15,7 +15,7 @@ export function PlayedList({ onClose }: { onClose: () => void }) {
   };
   if (open)
     return (
-      <Overlay title={`${open.title ?? '复盘'} · ${date(open.end.at)}`} onClose={() => setOpen(null)}>
+      <Overlay title={`${open.title ?? '复盘'} · ${date(open.end.at)}`} onClose={onClose}>
         <div className="stack">
           <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setOpen(null)}>
             回到列表
@@ -148,7 +148,7 @@ export function EndView({ code, seat, end, seats, title, closed = false, onVote,
               {end.seats
                 .filter((x) => x.n !== seat)
                 .map((x) => (
-                  <button key={x.n} className={`pick-seat${pick === x.n ? ' sel' : ''}`} aria-pressed={pick === x.n} onClick={() => setPick(x.n)}>
+                  <button key={x.n} className={`pick-seat${pick === x.n ? ' sel' : ''}`} aria-pressed={pick === x.n} aria-label={name(x.n)} onClick={() => setPick(x.n)}>
                     <b>{seatLabel(x.n)}</b>
                     <small>{seats[x.n]?.name ?? ''}</small>
                   </button>

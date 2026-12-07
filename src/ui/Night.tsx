@@ -670,10 +670,13 @@ function DawnStep({ g, s }: { g: Game; s: GameState }) {
   const infoLeft = useInfoUnread(s);
   const idleLeft = (unread ?? []).filter((n) => !(infoLeft ?? []).includes(n));
   const waiting = !s.winner && !!infoLeft?.length;
+  // 有人没用手机：他整夜闭着眼，天亮要叫他睁眼
+  const room = useRoom();
+  const mixed = !!unread && s.seats.some((x) => !x.left && !room.seats[x.n]);
   return (
     <>
       <SayBox
-        lines={dawnLines(deaths, s.style, { fear: s.fearAnnounce, leviathanDay: lev ? s.night : undefined, hadikhia: s.ns!.hadikhia, banshee, revived: s.ns!.revived, phones: !!unread })}
+        lines={dawnLines(deaths, s.style, { fear: s.fearAnnounce, leviathanDay: lev ? s.night : undefined, hadikhia: s.ns!.hadikhia, banshee, revived: s.ns!.revived, phones: !!unread, mixed })}
         title="对所有人说"
       />
       <DoBox
