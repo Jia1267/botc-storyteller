@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { msgStatus } from '../room/protocol';
 import { DrunkEdit, LunaticEdit, MarionetteEdit } from './Setup';
 import { ROLES, TEAM_NAME, isPuppet, roleName } from '../engine/roles';
@@ -7,16 +7,41 @@ import { dealNext, finishDeal } from '../engine/flow';
 import { dealCard, fakeShown } from './dealCard';
 import { RoomDealScreen, useRoom } from './room/hostRoom';
 import type { Game } from '../store';
+import type { GameState } from '../engine/types';
 import { BottomBar, useUi } from './common';
 import { Icon } from './icons';
+
+/** 发身份时房间被关（改成当面）：已经看过身份的人记在本机，当面发时不用再叫他 */
+const SEEN_KEY = 'botc-deal-seen';
+const dealSig = (s: GameState) => s.seats.map((x) => `${x.n}:${x.role}`).join();
+const loadDealSeen = (s: GameState): number[] => {
+  try {
+    const x = JSON.parse(localStorage.getItem(SEEN_KEY) ?? 'null') as { sig: string; ns: number[] } | null;
+    return x?.sig === dealSig(s) ? x.ns : [];
+  } catch {
+    return [];
+  }
+};
+const saveDealSeen = (s: GameState | null, ns: number[] = []) => {
+  try {
+    if (s && ns.length) localStorage.setItem(SEEN_KEY, JSON.stringify({ sig: dealSig(s), ns }));
+    else localStorage.removeItem(SEEN_KEY);
+  } catch {
+    /* 存不了只是要再当面给他看一次 */
+  }
+};
 
 /** 发身份：开了房间就同时发到每个人手机上，不然一个一个传手机看 */
 export function DealPhase({ g }: { g: Game }) {
   const room = useRoom();
   const ui = useUi();
   const s = g.s;
-  if (!room.code) return <DealScreen g={g} />;
   const onPhone = s.seats.filter((x) => room.dealt[x.n]);
+  const seenKey = room.code ? s.seats.filter((x) => (room.dealt[x.n] ? msgStatus(room.acks, x.n, room.dealt[x.n]) === 'read' : room.shown.includes(x.n))).map((x) => x.n).join() : null;
+  useEffect(() => {
+    if (seenKey !== null && room.loaded) saveDealSeen(s, seenKey ? seenKey.split(',').map(Number) : []);
+  }, [seenKey, room.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!room.code) return <DealScreen g={g} />;
   // 没手机的人（发身份时没坐进房间）：当面给他看；看过的记在本机，刷新也还在
   return (
     <RoomDealScreen
@@ -26,7 +51,10 @@ export function DealPhase({ g }: { g: Game }) {
         .map((x) => ({ n: x.n, shown: room.shown.includes(x.n), show: () => ui.showCard({ ...dealCard(s, x), title: `${seatName(x.n)} 的身份` }, () => room.markShown(x.n)) }))}
       fakes={fakeShown(s)}
       onResend={() => room.deal(Object.fromEntries(onPhone.filter((x) => msgStatus(room.acks, x.n, room.dealt[x.n]) !== 'read').map((x) => [x.n, dealCard(s, x)])))}
-      onDone={() => g.commit((st) => finishDeal(st))}
+      onDone={() => {
+        saveDealSeen(null);
+        g.commit((st) => finishDeal(st));
+      }}
     />
   );
 }
@@ -41,7 +69,41 @@ function DealScreen({ g }: { g: Game }) {
   const [edit, setEdit] = useState(false);
 
   const tv = seat.traveller;
-  const show = () => ui.showCard(dealCard(s, seat), () => g.commit((st) => dealNext(st)));
+  // 房间关掉之前已经看过身份的人：不用再叫，直接跳到下一个没看过的
+  const seenNs = loadDealSeen(s);
+  const seen = seenNs.includes(seat.n);
+  let to = s.dealIndex + 1;
+  while (to < s.seats.length && seenNs.includes(s.seats[to].n)) to++;
+  const last = to >= s.seats.length;
+  const next = () => {
+    if (last) saveDealSeen(null);
+    g.commit((st) => {
+      while (st.dealIndex < to && st.phase !== 'night') dealNext(st);
+    });
+  };
+  const show = () => ui.showCard(dealCard(s, seat), next);
+  if (seen)
+    return (
+      <main className="main" key={s.dealIndex}>
+        <div className="stack">
+          <div className="step-head">
+            <span className="kicker">
+              发身份 · {s.dealIndex + 1} / {s.seats.length}
+            </span>
+            <h2 style={{ marginTop: 8 }}>{seatName(seat.n)} 已经看过身份了</h2>
+          </div>
+          <p className="muted">关房间之前他已经看过自己的身份（在手机上或当面），不用再叫他过来。他忘了的话，可以再给他看一次。</p>
+          <button className="btn btn-outline btn-block" onClick={() => ui.showCard(dealCard(s, seat))}>
+            他忘了，再给他看一次
+          </button>
+        </div>
+        <BottomBar>
+          <button className="btn btn-primary btn-block" onClick={next}>
+            {last ? '都看过了，入夜' : `下一位：${seatName(s.seats[to].n)}`}
+          </button>
+        </BottomBar>
+      </main>
+    );
 
   return (
     <main className="main" key={s.dealIndex}>
@@ -96,7 +158,7 @@ function DealScreen({ g }: { g: Game }) {
             {seat.alignment === 'evil' && '。赏金猎人在场：他是邪恶的镇民，卡片上会告诉他。'}
           </p>
         )}
-        {s.dealIndex === s.seats.length - 1 && <p className="dim">这是最后一位，看完后直接入夜。</p>}
+        {last && <p className="dim">这是最后一位，看完后直接入夜。</p>}
       </div>
       {edit && seat.role === 'drunk' && <DrunkEdit g={g} onClose={() => setEdit(false)} />}
       {edit && seat.role === 'lunatic' && <LunaticEdit g={g} onClose={() => setEdit(false)} />}

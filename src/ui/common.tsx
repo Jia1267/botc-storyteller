@@ -139,7 +139,27 @@ export function TeamChip({ team }: { team: Team }) {
   return <span className={`chip ${isEvilTeam(team) ? 'chip-evil' : 'chip-good'}`}>{TEAM_NAME[team]}</span>;
 }
 
+/** 面板开着时，后面的页面读屏读不到、也点不到；面板里又弹出身份卡（卡片在页面里）时先放开 */
+let openSheets = 0;
+let openCards = 0;
+const syncInert = () => {
+  const r = document.getElementById('root');
+  if (r) r.inert = openSheets > 0 && openCards === 0;
+};
+const useModalCount = (kind: 'sheet' | 'card') =>
+  useEffect(() => {
+    if (kind === 'sheet') openSheets++;
+    else openCards++;
+    syncInert();
+    return () => {
+      if (kind === 'sheet') openSheets--;
+      else openCards--;
+      syncInert();
+    };
+  }, [kind]);
+
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useModalCount('sheet');
   const [ready, setReady] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -526,6 +546,7 @@ export function seatMarks(s: GameState, n: number): Mark[] {
 
 /** quiet：玩家自己手机上看（夜里大家睁着眼），用不显眼、不分阵营颜色的样式 */
 export function ShowCard({ c, onDone, quiet = false }: { c: CardContent; onDone: () => void; quiet?: boolean }) {
+  useModalCount('card');
   // 卡片也至少停 1 秒：连点"给他看"时第二下不会直接点到"看完了"
   const [ready, setReady] = useState(false);
   useEffect(() => {

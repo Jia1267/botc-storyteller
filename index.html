@@ -7,9 +7,31 @@
     <meta name="description" content="血染钟楼说书人助手：一步一屏带你主持一局暗流涌动。" />
     <title>钟楼说书人</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23110d10' stroke='%23c9a45c' stroke-width='2'/%3E%3Cpath d='M16 7v9l6 4' stroke='%23c9a45c' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <script>
+      // 网页刚更新时浏览器可能还拿着旧页面，它要的程序文件已经没了：自动刷新一次拿新的；还不行就说出来
+      addEventListener(
+        'error',
+        function (e) {
+          var t = e.target;
+          if (!t || (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK')) return;
+          // 只管本站的程序文件（数据库连不上时自己加载的脚本不算）
+          var u = t.src || t.href || '';
+          if (u.indexOf(location.origin) !== 0 || u.indexOf('/assets/') < 0) return;
+          var again = false;
+          try {
+            again = !!sessionStorage.getItem('botc-reload');
+            sessionStorage.setItem('botc-reload', '1');
+          } catch (x) {}
+          if (!again) return location.reload();
+          var r = document.getElementById('root');
+          if (r) r.innerHTML = '<p style="padding:24px;color:#ccc">网页没有打开成功，可能是网络不好，刷新一下再试。</p>';
+        },
+        true,
+      );
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><p style="padding: 24px; color: #888">正在打开…</p></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

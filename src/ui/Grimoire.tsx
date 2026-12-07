@@ -50,7 +50,7 @@ export function GrimoireCircle({
             style={{ left: `${50 + R * Math.cos(a)}%`, top: `${50 + R * Math.sin(a)}%`, width: `${size}%`, height: `${size}%`, cursor: readOnly ? 'default' : 'pointer' }}
             onClick={readOnly ? undefined : () => onSeat?.(x.n)}
             tabIndex={readOnly ? undefined : 0}
-            aria-label={`${seatName(x.n)} ${roleName(x.role)}${x.alive ? '' : ' 已死亡'}${marks.map((m) => '，' + m.text).join('')}`}
+            aria-label={`${seatName(x.n)} ${roleName(x.role)}${x.alive ? '' : '，已死亡'}${marks.map((m) => '，' + m.text).join('')}`}
           >
             <span className="tn">{seatName(x.n).replace('号', '')}</span>
             <span className="tr">{ROLES[x.role].short}</span>

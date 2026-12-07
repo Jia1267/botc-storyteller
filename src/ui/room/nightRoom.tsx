@@ -187,9 +187,9 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
     busy,
     sendAll: async () => {
       setBusy(true);
-      // 一条一条发：同一个人收到的顺序就是发出的顺序；他看过旧的、现在改了，手机上标"以这条为准"
+      // 一条一条发：同一个人收到的顺序就是发出的顺序；旧的已经到了他手机上（可能看过了），现在改了，手机上标"以这条为准"
       for (const x of unsent) {
-        await room.send(x.n, x.id, x.body, !!room.acks[x.n]?.[x.id]);
+        await room.send(x.n, x.id, x.body, ['got', 'read'].includes(msgStatus(room.acks, x.n, x.id)));
         if (x.role) await room.setRole(x.n, x.role);
       }
       setBusy(false);

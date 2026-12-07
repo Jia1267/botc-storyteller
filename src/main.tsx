@@ -9,6 +9,27 @@ import './styles.css';
 const PlayerApp = lazy(() => import('./ui/room/PlayerApp'));
 const HostTest = lazy(() => import('./ui/room/HostTest'));
 
+// 打开成功了：过一会儿把记号清掉，下次网页更新还可以自动刷新一次（见 index.html）。
+// 不马上清：真断网时按需加载一直失败，不会一直刷新
+setTimeout(() => {
+  try {
+    sessionStorage.removeItem('botc-reload');
+  } catch {
+    /* 没关系 */
+  }
+}, 10000);
+// 按需加载的部分也一样：网页刚更新、旧文件没了，刷新一次拿新的
+addEventListener('vite:preloadError', (e) => {
+  try {
+    if (sessionStorage.getItem('botc-reload')) return;
+    sessionStorage.setItem('botc-reload', '1');
+  } catch {
+    return;
+  }
+  e.preventDefault();
+  location.reload();
+});
+
 const params = new URLSearchParams(location.search);
 const room = params.get('room')?.toUpperCase() ?? null;
 const page = isRoomCode(room) ? <PlayerApp code={room} /> : params.has('roomtest') ? <HostTest /> : <App />;
