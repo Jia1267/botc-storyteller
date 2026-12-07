@@ -19,6 +19,26 @@ const loadSeen = (code: string, seat: number): string[] => {
     return [];
   }
 };
+/** 这一局自己的角色也存在本机：游戏中说书人关掉房间（改成当面带），刷新后还能看 */
+const LIVE_KEY = 'botc-room-live';
+type Live = { code: string; seat: number; role: CardContent; at: number };
+const loadLive = (code: string): Live | null => {
+  try {
+    const x = JSON.parse(localStorage.getItem(LIVE_KEY) ?? 'null') as Live | null;
+    // 房间两天就过期了，更早的不算
+    return x && x.code === code && Date.now() - x.at < 2 * 864e5 ? x : null;
+  } catch {
+    return null;
+  }
+};
+const saveLive = (x: Live | null) => {
+  try {
+    if (x) localStorage.setItem(LIVE_KEY, JSON.stringify(x));
+    else localStorage.removeItem(LIVE_KEY);
+  } catch {
+    /* 存不了只是关房后刷新看不到角色 */
+  }
+};
 const loadName = () => {
   try {
     return localStorage.getItem(NAME_KEY) ?? '';
@@ -35,6 +55,7 @@ export default function PlayerApp({ code }: { code: string }) {
   const [seats, setSeats] = useState<Record<string, SeatInfo>>({});
   const [online, setOnline] = useState(true);
   const [showPlayed, setShowPlayed] = useState(false);
+  const [showLive, setShowLive] = useState(false);
 
   useEffect(() => {
     signIn().then(
@@ -69,17 +90,24 @@ export default function PlayerApp({ code }: { code: string }) {
   const last = meta?.phase === 'end' && seat !== null ? null : (played.find((p) => p.code === code) ?? null);
   const lastView = last && <EndView code={code} seat={last.seat} end={last.end} seats={last.seats} title={last.title} closed onList={showList} />;
 
-  // 游戏进行中房间被关：说书人改成当面带了，这一局没结束
+  // 游戏进行中房间被关：说书人改成当面带了，这一局没结束（刷新后靠本机存的这一局角色认出来）
   const inGame = useRef(false);
   if (meta) inGame.current = meta.phase === 'game';
+  const live = meta === null ? loadLive(code) : null;
 
   let body;
   if (err) body = <p className="card card-warn">{err}</p>;
   else if (meta === undefined || !uid) body = <p className="dim">正在连接房间 {code}…</p>;
-  else if (meta === null && inGame.current)
+  else if (meta === null && showLive && live) body = <ShowCard c={{ ...live.role, title: '你的角色' }} onDone={() => setShowLive(false)} quiet />;
+  else if (meta === null && (inGame.current || live))
     body = (
       <div className="stack">
         <p className="card card-warn">说书人关掉了房间 {code}：这一局还没结束，接下来改成当面进行。放下手机，看说书人，等他叫你。</p>
+        {live && (
+          <button className="btn btn-outline btn-block" onClick={() => setShowLive(true)}>
+            看我的角色（{seatLabel(live.seat)}）
+          </button>
+        )}
         <a className="btn btn-ghost btn-block" href={location.pathname}>
           去首页
         </a>
@@ -222,6 +250,11 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
   const got = useRef(new Set<string>());
 
   useEffect(() => keepOnline(code, seat), [code, seat]);
+  // 游戏中把自己的角色存在本机；开新局或结束了就删掉
+  useEffect(() => {
+    if (meta.phase === 'game' && role) saveLive({ code, seat, role, at: Date.now() });
+    else if (meta.phase !== 'game') saveLive(null);
+  }, [code, seat, role, meta.phase]);
   useEffect(
     () =>
       watchPrivate(

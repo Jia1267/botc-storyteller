@@ -193,20 +193,24 @@ export function useEscape(onClose: () => void, box: RefObject<HTMLElement | null
 
 /** 两次点击才生效的危险按钮 */
 export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn btn-danger btn-block' }: { label: string; confirmLabel: string; onConfirm: () => void; className?: string }) {
-  const [armedAt, setArmedAt] = useState<number | null>(null);
+  const [armed, setArmed] = useState(false);
+  // 第二下要隔开半秒才算：手指一抖连点两下不会直接生效。这半秒按钮变灰，看得出还不能点
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (armedAt === null) return;
+    if (!armed) return;
+    const a = setTimeout(() => setReady(true), 500);
     // 6 秒内点第二下：犹豫一下也来得及
-    const t = setTimeout(() => setArmedAt(null), 6000);
-    return () => clearTimeout(t);
-  }, [armedAt]);
-  const armed = armedAt !== null;
+    const b = setTimeout(() => {
+      setArmed(false);
+      setReady(false);
+    }, 6000);
+    return () => {
+      clearTimeout(a);
+      clearTimeout(b);
+    };
+  }, [armed]);
   return (
-    <button
-      className={`${className}${armed ? ' armed' : ''}`}
-      // 第二下要隔开半秒才算：手指一抖连点两下不会直接生效
-      onClick={() => (!armed ? setArmedAt(Date.now()) : Date.now() - armedAt >= 500 && onConfirm())}
-    >
+    <button className={`${className}${armed ? ' armed' : ''}`} disabled={armed && !ready} onClick={() => (!armed ? setArmed(true) : ready && onConfirm())}>
       {armed ? confirmLabel : label}
     </button>
   );
@@ -360,7 +364,14 @@ export function ChoicePanel<T>({
           </summary>
           <div className="choices" style={{ marginTop: 8 }}>
             {choices.map((c, i) => (
-              <button key={c.key + i} className={`choice${i === sel ? ' sel' : ''}`} onClick={() => pick(i)}>
+              <button
+                key={c.key + i}
+                className={`choice${i === sel ? ' sel' : ''}`}
+                aria-pressed={i === sel}
+                // 读屏要读出给什么、是不是推荐、为什么
+                aria-label={`${c.label}${i === rec ? '，推荐' : ''}${c.truth ? '' : '，假信息'}。${c.reason}`}
+                onClick={() => pick(i)}
+              >
                 <div className="top">
                   <span className="lab">{c.label}</span>
                   <span className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
@@ -375,7 +386,7 @@ export function ChoicePanel<T>({
               </button>
             ))}
             {manual && (
-              <button className={`choice${sel === -1 ? ' sel' : ''}`} onClick={() => pick(-1)}>
+              <button className={`choice${sel === -1 ? ' sel' : ''}`} aria-pressed={sel === -1} aria-label={manualLabel} onClick={() => pick(-1)}>
                 <span className="lab">{manualLabel}</span>
               </button>
             )}
@@ -492,7 +503,9 @@ export function seatMarks(s: GameState, n: number): Mark[] {
                       ? `被${hbPoison(s, n)!.why}下毒（${hbPoison(s, n)!.to >= 999 ? '一直中毒' : `到第 ${hbPoison(s, n)!.to} 天黄昏`}）`
                     : s.seats.some((y) => y.role === 'nodashii' && y.alive) && !(s.poison?.seat === n && s.poison.night === s.night)
                       ? '诺-达鲺的邻居镇民：诺-达鲺活着就一直中毒'
-                      : '中毒中（今晚和明天白天）',
+                      : s.phase === 'end'
+                        ? '游戏结束时在中毒'
+                        : '中毒中（今晚和明天白天）',
     });
   if (s.babysitter === n && s.demonChar === 'lilmonsta') out.push({ key: 'baby', short: '宝', text: '正在照看小怪宝（算作恶魔）', cls: 'm-evil' });
   if (s.fearTarget === n && s.seats.some((y) => y.role === 'fearmonger' && y.alive)) out.push({ key: 'fear', short: '惧', text: '恐惧之灵的目标', cls: 'm-evil' });

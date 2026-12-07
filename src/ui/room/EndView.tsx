@@ -66,8 +66,11 @@ export function EndView({ code, seat, end, seats, title, closed = false, onVote,
 }) {
   // 存进"我玩过的局"：说书人关了房间或者开了新的一局，手机上还能看
   const [stored, setStored] = useState(true);
+  // 存完再数一遍：按钮上的局数要算上刚存进去的这一局
+  const [count, setCount] = useState(() => loadPlayed().length);
   useEffect(() => {
     if (!closed) setStored(savePlayed({ code, title, seat, end, seats }));
+    setCount(loadPlayed().length);
   }, [closed, code, title, end, seat, seats]);
   // 自己投了谁只记在本机（数据库里的票别人看不到，自己也读不回来）
   const key = `botc-room-mvp-${code}-${end.at}`;
@@ -195,7 +198,7 @@ export function EndView({ code, seat, end, seats, title, closed = false, onVote,
       {!stored && <p className="card card-warn">这台手机的浏览器空间满了，这一局没能存下来：房间关了以后就看不到了。</p>}
       {onList && (
         <button className="btn btn-ghost btn-sm" onClick={onList}>
-          我玩过的局（{loadPlayed().length}）
+          我玩过的局（{count}）
         </button>
       )}
     </div>

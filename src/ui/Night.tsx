@@ -704,7 +704,7 @@ function DawnStep({ g, s }: { g: Game; s: GameState }) {
           {infoLeft?.length
             ? `还在等 ${seatsText(infoLeft)} 看完今晚的信息。`
             : idleLeft.length
-              ? `今晚的信息都看完了。${seatsText(idleLeft)} 还没点"今晚你没有行动"，不影响：进入白天后他们手机上会自动收起。`
+              ? `今晚的信息都看完了。${seatsText(idleLeft)} 还没点"今晚你没有行动"，不影响：进入白天后${idleLeft.length > 1 ? '他们' : '他'}手机上会自动收起。`
               : '手机上的消息都点完了。'}
         </p>
       )}

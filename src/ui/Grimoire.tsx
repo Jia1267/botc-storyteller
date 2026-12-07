@@ -40,13 +40,16 @@ export function GrimoireCircle({
         const a = (-90 + (i * 360) / N) * (Math.PI / 180);
         const marks = seatMarks(s, x.n);
         const evil = isEvil(x);
+        // 只读（复盘）时座位点不了：不做成按钮，读屏也不会说"按钮"
+        const Tag = readOnly ? 'div' : 'button';
         return (
-          <button
+          <Tag
             key={x.n}
+            role={readOnly ? 'img' : undefined}
             className={`token${evil ? ' evil-t' : ''}${x.alive ? '' : ' dead'}${selected.includes(x.n) ? ' sel' : ''}${awake.includes(x.n) ? ' awake' : ''}${point.includes(x.n) ? ' pt' : ''}${off.includes(x.n) ? ' off' : ''}`}
             style={{ left: `${50 + R * Math.cos(a)}%`, top: `${50 + R * Math.sin(a)}%`, width: `${size}%`, height: `${size}%`, cursor: readOnly ? 'default' : 'pointer' }}
-            onClick={() => !readOnly && onSeat?.(x.n)}
-            tabIndex={readOnly ? -1 : 0}
+            onClick={readOnly ? undefined : () => onSeat?.(x.n)}
+            tabIndex={readOnly ? undefined : 0}
             aria-label={`${seatName(x.n)} ${roleName(x.role)}${x.alive ? '' : ' 已死亡'}${marks.map((m) => '，' + m.text).join('')}`}
           >
             <span className="tn">{seatName(x.n).replace('号', '')}</span>
@@ -60,7 +63,7 @@ export function GrimoireCircle({
                 ))}
               </span>
             )}
-          </button>
+          </Tag>
         );
       })}
       <div className="hub">{hub}</div>

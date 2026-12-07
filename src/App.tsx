@@ -240,13 +240,13 @@ export default function App() {
   );
 }
 
-/** 开着房间时，菜单里能看二维码、谁在线 */
+/** 开着房间时，菜单里能看二维码、谁在线，也在这里关房间 */
 function RoomMenuItem({ onOpen }: { onOpen: () => void }) {
   const room = useRoom();
   if (!room.code) return null;
   return (
     <button className="btn btn-ghost btn-block" onClick={onOpen}>
-      房间 {room.code}（二维码、谁在线）
+      房间 {room.code}（二维码、谁在线、关闭房间）
     </button>
   );
 }

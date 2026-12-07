@@ -3,7 +3,7 @@
 import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { metaSeats, msgStatus, roomLink, seatLabel, seatTag, tallyMvp, type Acks, type AiPublic, type EndInfo, type MsgBody, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
 import type { CardContent } from '../common';
-import { BottomBar, ConfirmButton, Sheet } from '../common';
+import { BottomBar, ConfirmButton, Sheet, useUi } from '../common';
 
 /** 递二维码之前先说清楚座位号怎么数：错了的话所有"邻座"信息都会错 */
 const SEAT_TIP = '递二维码之前先告诉大家：从谁开始是 1 号，然后顺时针 2 号、3 号……坐错号的话，和邻座有关的信息都会错。';
@@ -47,6 +47,8 @@ export interface HostRoom {
   msgs: Record<string, Record<string, RoomMsg>>;
   /** 信箱和"已看"都读到了（读到之前不自动发消息，免得把发过的再发一遍） */
   ready: boolean;
+  /** 房间、座位、信箱都读到了（刷新后读到之前，座位状态先不显示，免得显示错的） */
+  loaded: boolean;
   online: boolean;
   err: string | null;
   busy: boolean;
@@ -100,6 +102,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
   // 复盘不在公开的房间信息里（只有开房设备和坐着的人读得到）：这边读回来合在一起用
   const meta = useMemo(() => (rawMeta && end ? { ...rawMeta, end } : rawMeta), [rawMeta, end]);
   const [seats, setSeats] = useState<Record<string, SeatInfo>>({});
+  const [seatsIn, setSeatsIn] = useState(false);
   const [acks, setAcks] = useState<Acks | null>(null);
   const [msgs, setMsgs] = useState<Record<string, Record<string, RoomMsg>> | null>(null);
   const [hasRole, setHasRole] = useState<Record<string, boolean>>({});
@@ -127,7 +130,14 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       offs = [
         api.watchMeta(code, (m) => (m ? setMeta(m) : save(null)), fail),
         api.watchEnd(code, setEnd),
-        api.watchSeats(code, setSeats, fail),
+        api.watchSeats(
+          code,
+          (x) => {
+            setSeats(x);
+            setSeatsIn(true);
+          },
+          fail,
+        ),
         api.watchAcks(code, setAcks),
         api.watchMsgs(code, (m, r) => {
           setMsgs(m);
@@ -142,6 +152,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       setMeta(null);
       setEnd(null);
       setSeats({});
+      setSeatsIn(false);
       setAcks(null);
       setMsgs(null);
     };
@@ -230,6 +241,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       acks: acks ?? {},
       msgs: msgs ?? {},
       ready: !!acks && !!msgs,
+      loaded: !!acks && !!msgs && seatsIn && !!rawMeta,
       online,
       err,
       busy,
@@ -307,7 +319,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
         await api.setAi(code, ai).catch((e) => setErr(api.roomError(e)));
       },
     }),
-    [code, meta, seats, acks, msgs, online, err, busy, saved, seatNs, title, save, offline],
+    [code, meta, rawMeta, seats, seatsIn, acks, msgs, online, err, busy, saved, seatNs, title, save, offline],
   );
   return <RoomCtx.Provider value={value}>{children}</RoomCtx.Provider>;
 }
@@ -410,7 +422,9 @@ export function RoomJoin({ seatNs }: { seatNs: number[] }) {
 /** 二维码、每个座位谁在线、空出座位、关房间 */
 export function RoomSheet({ seatNs, onClose }: { seatNs: number[]; onClose: () => void }) {
   const room = useRoom();
+  const ui = useUi();
   if (!room.code) return null;
+  const inGame = room.meta?.phase === 'game';
   // 首页还没定人数：显示房间里上一局的座位
   const list = seatNs.length ? seatNs : room.meta ? metaSeats(room.meta) : [];
   const link = roomLink(room.code);
@@ -426,7 +440,16 @@ export function RoomSheet({ seatNs, onClose }: { seatNs: number[]; onClose: () =
         </div>
         <p className="dim">{SEAT_TIP}</p>
         <SeatList seatNs={list} />
-        <ConfirmButton label="关闭房间" confirmLabel="再点一次：关闭房间，所有玩家退出" onConfirm={() => room.close().then(onClose)} />
+        <ConfirmButton
+          label="关闭房间"
+          confirmLabel={inGame ? '再点一次：关闭房间，这局剩下的改成当面进行' : '再点一次：关闭房间，所有玩家退出'}
+          onConfirm={() =>
+            room.close().then(() => {
+              onClose();
+              ui.toast(inGame ? '房间已关：接下来全部当面进行，玩家手机上还能看自己的角色' : '房间已关');
+            })
+          }
+        />
       </div>
     </Sheet>
   );
@@ -496,7 +519,11 @@ export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
           </div>
         )}
         <div className="card">
+          {!room.loaded ? (
+            <p className="dim">正在读取谁看过了…</p>
+          ) : (
           <SeatList seatNs={seatNs} status={(n) => <span className={st(n) === 'read' ? 'good' : 'dim'}>{STATUS_TEXT[st(n)]}</span>} />
+          )}
         </div>
         {hand.length > 0 && (
           <div className="card stack" style={{ gap: 8 }}>
@@ -505,7 +532,7 @@ export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
               <div key={h.n} className="row" style={{ flexWrap: 'nowrap', gap: 8 }}>
                 <span className="grow">{seatLabel(h.n)}</span>
                 {h.shown && <span className="good">已看</span>}
-                <button className={`btn btn-sm ${h.shown ? 'btn-ghost' : 'btn-outline'}`} onClick={h.show}>
+                <button className={`btn btn-sm ${h.shown ? 'btn-ghost' : 'btn-outline'}`} aria-label={`${h.shown ? '再给他看一次' : '给他看'}：${seatLabel(h.n)}的身份`} onClick={h.show}>
                   {h.shown ? '再给他看一次' : '给他看'}
                 </button>
               </div>
@@ -523,8 +550,8 @@ export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
         )}
       </div>
       <BottomBar>
-        <button className="btn btn-primary btn-block" disabled={left.length > 0} onClick={onDone}>
-          {left.length ? `还有 ${left.map(seatLabel).join('、')} 没看完` : '入夜'}
+        <button className="btn btn-primary btn-block" disabled={!room.loaded || left.length > 0} onClick={onDone}>
+          {!room.loaded ? '正在读取…' : left.length ? `还有 ${left.map(seatLabel).join('、')} 没看完` : '入夜'}
         </button>
       </BottomBar>
     </main>
