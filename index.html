@@ -13,6 +13,8 @@
         'error',
         function (e) {
           var t = e.target;
+          // 网页已经打开了就不管：游戏中某个文件出错不能把正在带的这一局换掉
+          if (window.botcUp) return;
           if (!t || (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK')) return;
           // 只管本站的程序文件（数据库连不上时自己加载的脚本不算）
           var u = t.src || t.href || '';

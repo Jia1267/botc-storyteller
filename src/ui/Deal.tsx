@@ -74,6 +74,8 @@ function DealScreen({ g }: { g: Game }) {
   const seen = seenNs.includes(seat.n);
   let to = s.dealIndex + 1;
   while (to < s.seats.length && seenNs.includes(s.seats[to].n)) to++;
+  // 这一屏一起跳过的人（从他开始连着看过的）
+  const skipped = s.seats.slice(s.dealIndex, to);
   const last = to >= s.seats.length;
   const next = () => {
     if (last) saveDealSeen(null);
@@ -90,12 +92,14 @@ function DealScreen({ g }: { g: Game }) {
             <span className="kicker">
               发身份 · {s.dealIndex + 1} / {s.seats.length}
             </span>
-            <h2 style={{ marginTop: 8 }}>{seatName(seat.n)} 已经看过身份了</h2>
+            <h2 style={{ marginTop: 8 }}>{skipped.map((x) => seatName(x.n)).join('、')} 已经看过身份了</h2>
           </div>
-          <p className="muted">关房间之前他已经看过自己的身份（在手机上或当面），不用再叫他过来。他忘了的话，可以再给他看一次。</p>
-          <button className="btn btn-outline btn-block" onClick={() => ui.showCard(dealCard(s, seat))}>
-            他忘了，再给他看一次
-          </button>
+          <p className="muted">关房间之前{skipped.length > 1 ? '他们' : '他'}已经看过自己的身份（在手机上或当面），不用再叫过来。忘了的话，可以再给他看一次。</p>
+          {skipped.map((x) => (
+            <button key={x.n} className="btn btn-outline btn-block" onClick={() => ui.showCard(dealCard(s, x))}>
+              {seatName(x.n)} 忘了，再给他看一次
+            </button>
+          ))}
         </div>
         <BottomBar>
           <button className="btn btn-primary btn-block" onClick={next}>

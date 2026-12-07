@@ -9,6 +9,8 @@ import './styles.css';
 const PlayerApp = lazy(() => import('./ui/room/PlayerApp'));
 const HostTest = lazy(() => import('./ui/room/HostTest'));
 
+// 程序已经跑起来了：index.html 里"文件没了就刷新/换成错误提示"那段从此不再管
+(window as unknown as { botcUp: boolean }).botcUp = true;
 // 打开成功了：过一会儿把记号清掉，下次网页更新还可以自动刷新一次（见 index.html）。
 // 不马上清：真断网时按需加载一直失败，不会一直刷新
 setTimeout(() => {

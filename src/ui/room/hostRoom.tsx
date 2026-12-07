@@ -1,7 +1,7 @@
 // 说书人这边的房间：开房、看谁入座、把身份发到每个人手机上。
 // Firebase 只在开过房间时才加载（import('../../room/api')），不开房的人主页面不变大。
 import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { metaSeats, msgStatus, roomLink, seatLabel, seatTag, tallyMvp, type Acks, type AiPublic, type EndInfo, type MsgBody, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
+import { metaSeats, msgStatus, roomLink, sameBody, seatLabel, seatTag, tallyMvp, type Acks, type AiPublic, type EndInfo, type MsgBody, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
 import type { CardContent } from '../common';
 import { BottomBar, ConfirmButton, Sheet, useUi } from '../common';
 
@@ -62,7 +62,8 @@ export interface HostRoom {
   /** 把每个人的身份发到手机上；成功返回 true */
   deal(cards: Record<number, CardContent>): Promise<boolean>;
   /** 夜里发一条消息（同一个 id 再发就是覆盖）；fix = 改了他看过的信息又重发 */
-  send(n: number, id: string, body: MsgBody, fix?: boolean): Promise<void>;
+  /** 发消息。内容改过、旧的已经到过他手机：标"以这条为准"（以后重发也一直标着），并记进复盘 */
+  send(n: number, id: string, body: MsgBody): Promise<void>;
   /** 这一步改成当面处理的座位（他手机不行）：换一步自动清空 */
   offline: number[];
   setOffline(ns: number[]): void;
@@ -81,7 +82,9 @@ export const useRoom = () => useContext(RoomCtx)!;
 type GamePhase = 'setup' | 'deal' | 'night' | 'day' | 'end';
 const roomPhase = (p: GamePhase): RoomMeta['phase'] => (p === 'setup' ? 'lobby' : p === 'end' ? 'end' : 'game');
 
-export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, table, children }: {
+export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, table, onCorrect, children }: {
+  /** 他看过的信息被改掉了：记进复盘（先发了什么、后来改成什么） */
+  onCorrect?: (n: number, before: MsgBody, after: MsgBody) => void;
   seatNs: number[];
   title: string;
   phase: GamePhase;
@@ -215,6 +218,8 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
   }, [code, meta, tableKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 有人被"空出"后又坐回来（或者换了一个人坐）：角色卡自动补上
+  const latestCorrect = useRef(onCorrect);
+  latestCorrect.current = onCorrect;
   const latestCards = useRef(roleCards);
   latestCards.current = roleCards;
   useEffect(() => {
@@ -293,10 +298,14 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
           return false;
         }
       },
-      send: async (n, id, body, fix) => {
+      send: async (n, id, body) => {
         if (!code) return;
+        const old = msgs?.[n]?.[id];
+        const reached = !!old && ['got', 'read'].includes(msgStatus(acks ?? {}, n, id));
+        const changed = !!old && !sameBody(old, body);
+        if (old && changed && reached && !old.ask) latestCorrect.current?.(n, old, body);
         const api = await loadApi();
-        await api.sendMsg(code, n, id, body, fix).catch((e) => setErr(api.roomError(e)));
+        await api.sendMsg(code, n, id, body, !!old?.fix || (changed && reached)).catch((e) => setErr(api.roomError(e)));
       },
       unsend: async (n, id) => {
         if (!code) return;
@@ -426,6 +435,8 @@ export function RoomSheet({ seatNs, onClose }: { seatNs: number[]; onClose: () =
   const ui = useUi();
   if (!room.code) return null;
   const inGame = room.meta?.phase === 'game';
+  // 开局以后（游戏中、结束后）不用再讲怎么数座位
+  const started = !!room.meta && room.meta.phase !== 'lobby';
   // 首页还没定人数：显示房间里上一局的座位
   const list = seatNs.length ? seatNs : room.meta ? metaSeats(room.meta) : [];
   const link = roomLink(room.code);
@@ -440,7 +451,7 @@ export function RoomSheet({ seatNs, onClose }: { seatNs: number[]; onClose: () =
           {/^(localhost|127\.)/.test(location.hostname) && <p className="card card-warn">这台设备是用 localhost 打开的，手机扫码进不来。</p>}
         </div>
         {/* 游戏中不用再讲怎么数座位：只看谁在线 */}
-        <p className="dim">{inGame ? '绿点是在线，灰点是手机断线。没用手机的人当面处理。' : SEAT_TIP}</p>
+        <p className="dim">{started ? '绿点是在线，灰点是手机断线。没用手机的人当面处理。' : SEAT_TIP}</p>
         <SeatList seatNs={list} />
         <ConfirmButton
           label="关闭房间"
@@ -467,7 +478,7 @@ function SeatList({ seatNs, status }: { seatNs: number[]; status?: (n: number) =
           <div key={n} className="row" style={{ flexWrap: 'nowrap', gap: 8 }}>
             <span style={{ width: 10, height: 10, borderRadius: 5, flex: 'none', background: x ? (x.online ? 'var(--good)' : 'var(--text-3)') : 'transparent', border: '1px solid var(--text-3)' }} />
             <span className="grow">
-              {seatLabel(n)} {x ? x.name || '' : <span className="dim">{room.meta?.phase === 'game' ? '没用手机（当面）' : '没人'}</span>}
+              {seatLabel(n)} {x ? x.name || '' : <span className="dim">{room.meta && room.meta.phase !== 'lobby' ? '没用手机（当面）' : '没人'}</span>}
               {x && <span className="dim">{x.online ? ' · 在线' : ' · 断线'}</span>}
             </span>
             {status?.(n)}

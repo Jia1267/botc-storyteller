@@ -962,11 +962,13 @@ function DealButton({ g }: { g: Game }) {
   };
   if (missing.length && missing.length < s.seats.length) {
     const who = missing.length > 3 ? `没入座的 ${missing.length} 人` : missing.join('、');
+    const seated = s.seats.filter((x) => room.seats[x.n]).map((x) => seatName(x.n));
+    const phones = seated.length > 3 ? `入座的 ${seated.length} 人` : seated.join('、');
     return (
       <ConfirmButton
         className="btn btn-primary btn-block"
         label={`${who}不用手机，开始发身份`}
-        confirmLabel={`再点一次：其他人发到手机，${who}当面看`}
+        confirmLabel={`再点一次：${phones}发到手机，${who}当面看`}
         onConfirm={send}
       />
     );

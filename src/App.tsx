@@ -1,11 +1,12 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { currentSlot, slotActor } from './engine/flow';
-import { circleOrder, scriptOf } from './engine/core';
+import { addLog, circleOrder, scriptOf, seatName } from './engine/core';
 import { aiMissing } from './engine/ai';
 import { SLOT_TITLE } from './engine/scripts';
 import { useGame } from './store';
 import { gameKey, track } from './archive';
 import type { GameState } from './engine/types';
+import type { MsgBody } from './room/protocol';
 import { ConfirmButton, Sheet, ShowCard, TableCtx, UiCtx, useTableState, type CardContent, type Ui } from './ui/common';
 import { DayScreen } from './ui/Day';
 import { DealPhase } from './ui/Deal';
@@ -98,6 +99,11 @@ export default function App() {
   // 手机上的圆桌：谁还活着只在白天、发身份、结束时公开（夜里死的人天亮才公布）
   const ring = s.phase === 'deal' || s.phase === 'day' || s.phase === 'end' ? { order: circleOrder(s), alive: s.seats.filter((x) => x.alive).map((x) => x.n) } : undefined;
 
+  // 说书人改了已经发到玩家手机上的信息：复盘里写清楚他先看到什么、后来改成什么
+  const cardText = (b: MsgBody) => [b.card.title, ...(b.card.big ?? []), b.card.note].filter(Boolean).join(' ');
+  const onCorrect = (n: number, before: MsgBody, after: MsgBody) =>
+    g.tweak((st) => addLog(st, st.phase === 'day' ? 'day' : 'night', `说书人改了发给 ${seatName(n)} 的信息：先发的是「${cardText(before)}」，后来改成「${cardText(after)}」（手机上标了"以这条为准"）`));
+
   // AI 说书人局：平板是公共屏幕，不显示魔典、菜单这些说书人自己看的东西
   if (s.ai)
     return (
@@ -123,7 +129,7 @@ export default function App() {
   else screen = <EndScreen g={g} />;
 
   return (
-    <RoomProvider seatNs={seatNs} title={scriptOf(s).name} phase={s.phase} roleCards={roleCards} script={script} table={ring}>
+    <RoomProvider seatNs={seatNs} title={scriptOf(s).name} phase={s.phase} roleCards={roleCards} script={script} table={ring} onCorrect={onCorrect}>
     <UiCtx.Provider value={ui}>
       <TableCtx.Provider value={table}>
       <TimerCtx.Provider value={timer}>

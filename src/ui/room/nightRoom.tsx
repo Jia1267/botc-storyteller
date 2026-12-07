@@ -129,9 +129,7 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
       {!pick && (
         <div className="row" style={{ gap: 8 }}>
           {(st === 'sent' || st === 'got') && (
-            <button className="btn btn-ghost btn-sm" onClick={() => room.send(n, id, body())}>
-              重发
-            </button>
+            <ResendButton className="btn btn-ghost btn-sm" onResend={() => room.send(n, id, body())} />
           )}
           <ConfirmButton
             className="btn btn-ghost btn-sm"
@@ -187,9 +185,9 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
     busy,
     sendAll: async () => {
       setBusy(true);
-      // 一条一条发：同一个人收到的顺序就是发出的顺序；旧的已经到了他手机上（可能看过了），现在改了，手机上标"以这条为准"
+      // 一条一条发：同一个人收到的顺序就是发出的顺序（改过的要不要标"以这条为准"由 room.send 统一判断）
       for (const x of unsent) {
-        await room.send(x.n, x.id, x.body, ['got', 'read'].includes(msgStatus(room.acks, x.n, x.id)));
+        await room.send(x.n, x.id, x.body);
         if (x.role) await room.setRole(x.n, x.role);
       }
       setBusy(false);
@@ -209,6 +207,28 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
 }
 
 export type PhoneSend = ReturnType<typeof usePhoneSend>;
+
+/** 重发：发完显示"已重发"，看得出点到了 */
+function ResendButton({ className, onResend }: { className: string; onResend: () => Promise<unknown> }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle');
+  useEffect(() => {
+    if (state !== 'done') return;
+    const t = setTimeout(() => setState('idle'), 2500);
+    return () => clearTimeout(t);
+  }, [state]);
+  return (
+    <button
+      className={className}
+      disabled={state === 'busy'}
+      onClick={() => {
+        setState('busy');
+        onResend().finally(() => setState('done'));
+      }}
+    >
+      {state === 'busy' ? '正在重发…' : state === 'done' ? '已重发' : '重发'}
+    </button>
+  );
+}
 
 /** 现在是第几夜第几步（"你要做"里判断这一步的消息发出去了没有） */
 export const StepCtx = createContext<{ night: number; step: number; changed: number[]; setChanged: (ns: number[]) => void } | null>(null);
@@ -292,9 +312,7 @@ export function PhoneBar({ send, wait, ready = true, doneLabel = '完成，下�
               : btn(doneLabel, onDone)}
       {extra && (
         <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-          <button className="btn btn-ghost grow" onClick={send.resend}>
-            重发
-          </button>
+          <ResendButton className="btn btn-ghost grow" onResend={send.resend} />
           <ConfirmButton className="btn btn-ghost grow" label="他手机不行" confirmLabel="再点一次：改成当面给他看" onConfirm={send.inPerson} />
         </div>
       )}
