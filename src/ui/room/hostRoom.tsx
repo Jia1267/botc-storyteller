@@ -11,7 +11,15 @@ const SEAT_TIP = '递二维码之前先告诉大家：从谁开始是 1 号，�
 // 二维码也是打开房间面板时才加载
 const Qr = lazy(() => import('./Qr').then((m) => ({ default: m.Qr })));
 
-const loadApi = () => import('../../room/api');
+// 房间的程序文件拿不到（网页刚更新、旧文件没了，或者网络不好）：一定要说出来，
+// 不然页面会当成没开房间，悄悄改成当面流程
+const LOAD_FAIL = '没连上房间：这台设备没拿到房间的程序文件（网页刚更新过，或者网络不好）。刷新一下网页，这一局和已经发出去的信息都还在。';
+let onLoadFail: (() => void) | null = null;
+const loadApi = () =>
+  import('../../room/api').catch((e) => {
+    onLoadFail?.();
+    throw e;
+  });
 const KEY = 'botc-room-st';
 
 interface Saved {
@@ -117,6 +125,15 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
     store(x);
     setSaved(x);
   }, []);
+  useEffect(() => {
+    onLoadFail = () => {
+      setErr(LOAD_FAIL);
+      setBusy(false);
+    };
+    return () => {
+      onLoadFail = null;
+    };
+  }, []);
 
   // 打开网页时接着用原来的房间；房间被关了就忘掉
   useEffect(() => {
@@ -148,7 +165,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
         }),
         api.watchConnected(setOnline),
       ];
-    });
+    }).catch(() => {});
     return () => {
       alive = false;
       offs.forEach((off) => off());
@@ -365,6 +382,13 @@ export function RoomCard({ seatNs }: { seatNs: number[] }) {
       </div>
     );
   const sat = seatNs.filter((n) => room.seats[n]);
+  if (!room.loaded)
+    return (
+      <div className="card stack" style={{ gap: 8 }}>
+        <b>房间 {room.code}</b>
+        {room.err ? <p className="card card-warn">{room.err}</p> : <p className="dim">正在读取房间里的座位…</p>}
+      </div>
+    );
   return (
     <div className={`card stack${sat.length < seatNs.length ? ' card-warn' : ''}`} style={{ gap: 8 }}>
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
@@ -450,9 +474,16 @@ export function RoomSheet({ seatNs, onClose }: { seatNs: number[]; onClose: () =
           <input className="input" readOnly aria-label="房间链接" value={link} onFocus={(e) => e.target.select()} />
           {/^(localhost|127\.)/.test(location.hostname) && <p className="card card-warn">这台设备是用 localhost 打开的，手机扫码进不来。</p>}
         </div>
-        {/* 游戏中不用再讲怎么数座位：只看谁在线 */}
-        <p className="dim">{started ? '绿点是在线，灰点是手机断线。没用手机的人当面处理。' : SEAT_TIP}</p>
-        <SeatList seatNs={list} />
+        {/* 还没读到房间：座位先不显示（不然全写"没人"） */}
+        {!room.loaded ? (
+          room.err ? <p className="card card-warn">{room.err}</p> : <p className="dim">正在读取房间里的座位…</p>
+        ) : (
+          <>
+            {/* 游戏中不用再讲怎么数座位：只看谁在线 */}
+            <p className="dim">{started ? '绿点是在线，灰点是手机断线。没用手机的人当面处理。' : SEAT_TIP}</p>
+            <SeatList seatNs={list} />
+          </>
+        )}
         <ConfirmButton
           label="关闭房间"
           confirmLabel={inGame ? '再点一次：关闭房间，这局剩下的改成当面进行' : '再点一次：关闭房间，所有玩家退出'}

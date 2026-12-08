@@ -541,6 +541,9 @@ export function librarianZeroLines(style: 'simple' | 'atmo'): string[] {
   return style === 'simple' ? ['场上没有外来者。'] : ['书架深处的名单上……一个外来者也没有。'];
 }
 
+/** 图书管理员得知没有外来者：手机上只写一遍"场上没有外来者"（当面才比 0，手机上不写数字） */
+export const zeroCard = (style: 'simple' | 'atmo') => ({ big: ['场上没有外来者'], ...(style === 'atmo' ? { lines: librarianZeroLines(style) } : {}) });
+
 /** 手机上问一个爪牙替大家选照看者（闭着眼没法商量，不用"商量、指向"那句） */
 export const lilmonstaPhoneLines = ['你替所有爪牙决定今晚由谁照看小怪宝（只能选爪牙，可以选自己）。'];
 

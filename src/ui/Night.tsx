@@ -25,7 +25,7 @@ import {
   SEATS_COUNT, choirboyChoices, farmerChoices, kingChoices, knightChoices, nobleChoices, priestessChoices, seatsVerdict, shugenjaChoices, shugenjaSteps,
   stewardChoices, type SeatsKind, huntsmanBecomeChoices, legionChoices, viChoices,
 } from '../engine/info';
-import { SLOT_TITLE, abilityNoSetup, dawnLines, hadikhiaLifeLines, librarianZeroLines, lilmonstaPhoneLines, mixedDuskLines, phoneDuskLines, slotLines } from '../engine/scripts';
+import { SLOT_TITLE, abilityNoSetup, dawnLines, hadikhiaLifeLines, librarianZeroLines, lilmonstaPhoneLines, zeroCard, mixedDuskLines, phoneDuskLines, slotLines } from '../engine/scripts';
 import type { GameState, Seat, SlotId } from '../engine/types';
 import { stepRng, type Game } from '../store';
 import { BottomBar, ChoicePanel, ConfirmButton, DoBox, LeanTag, SayBox, SeatPicker, Sheet, TableCtx, TwoChoice, drunkWhy, roleCard, seatMarks, usePoint, useUi } from './common';
@@ -50,6 +50,8 @@ export function NightScreen({ g }: { g: Game }) {
   const eff = effectiveSlot(s, slot);
   const table = useContext(TableCtx);
   const room = useRoom();
+  // 开着房间、刷新后还没读到房间：这一步要不要发到手机上还不知道，标题和正文都先别显示
+  const reading = !!room.code && !room.loaded;
 
   return (
     <main className="main split night">
@@ -71,11 +73,20 @@ export function NightScreen({ g }: { g: Game }) {
             {slot === 'amnesiac' && s.amnesiacAbility ? `（像${roleName(s.amnesiacAbility)}）` : ''}
             {slot === 'philosopher' && s.ns!.philoNow ? `：用${roleName(s.ns!.philoNow)}的能力` : ''}
           </h2>
-          {actor && !(slot === 'lunatic' && s.night === 1) && slot !== 'farmer' && slot !== 'barista' && !(slot === 'king' && s.night === 1) && <ActorLine s={s} actor={actor} slot={eff} />}
+          {!reading && actor && !(slot === 'lunatic' && s.night === 1) && slot !== 'farmer' && slot !== 'barista' && !(slot === 'king' && s.night === 1) && <ActorLine s={s} actor={actor} slot={eff} />}
         </div>
         {/* 开着房间、刷新后还没读到房间：先别显示这一步（不然会先闪一下当面流程，手快能点到"完成"） */}
-        {room.code && !room.loaded ? (
-          <p className="dim">正在读取房间 {room.code}，看这一步要不要发到手机上…</p>
+        {reading ? (
+          room.err ? (
+            <div className="card card-warn stack" style={{ gap: 8 }}>
+              <p>{room.err}</p>
+              <button className="btn btn-primary btn-block" onClick={() => location.reload()}>
+                刷新网页
+              </button>
+            </div>
+          ) : (
+            <p className="dim">正在读取房间 {room.code}，看这一步要不要发到手机上…</p>
+          )
         ) : (
           <StepProvider night={s.night} step={s.ns!.slot} who={actor?.n ?? 0} game={s.seats.map((x) => `${x.n}:${x.role}`).join()}>
             <SlotBody g={g} s={s} slot={eff} actor={actor} />
@@ -914,7 +925,7 @@ function PairStep({ g, s, actor, kind }: StepProps & { kind: PairKind }) {
               card:
                 value.role && value.seats
                   ? { title: `${seatName(value.seats[0])}和${seatName(value.seats[1])}之中有一人是`, big: [roleName(value.role)], lines: slotLines(kind, s.style) }
-                  : { title: '场上没有外来者', big: ['0'], lines: librarianZeroLines(s.style) },
+                  : zeroCard(s.style),
             },
           },
         ]
@@ -1959,7 +1970,7 @@ function GodfatherStep({ g, s, actor }: StepProps) {
   const ui = useUi();
   if (s.night > 1) return <KillStep g={g} s={s} actor={actor} slot="godfather" />;
   const outs = godfatherOutsiders(s);
-  const card = outs.length ? { title: '这些外来者在场', big: outs.map(roleName) } : { title: '场上没有外来者', big: ['0'] };
+  const card = outs.length ? { title: '这些外来者在场', big: outs.map(roleName) } : { big: ['场上没有外来者'] };
   const phoneOn = usePhoneOn(actor.n);
   const phone = usePhoneSend(s, [infoTo(actor.n, card)]);
   if (phoneOn)

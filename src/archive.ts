@@ -151,7 +151,8 @@ export const loadPlayed = (): Played[] => migratePlayed().slice().reverse();
 /** 收到复盘就存（MVP 票数变了就更新那一条）；存不下返回 false */
 export function savePlayed(p: Played): boolean {
   const list = readList<Played>(PL_KEY);
-  const i = list.findIndex((x) => x.code === p.code && x.end.at === p.end.at);
+  // 同一个房间的同一局（撤销结束再结束一次，结束时间变了）：替换，不另存一条
+  const i = list.findIndex((x) => x.code === p.code && (x.end.at === p.end.at || (!!p.end.game && x.end.game === p.end.game)));
   if (i >= 0 && JSON.stringify(list[i]) === JSON.stringify(p)) return true;
   if (i >= 0) list[i] = p;
   else list.push(p);

@@ -29,7 +29,10 @@ addEventListener('vite:preloadError', (e) => {
     return;
   }
   e.preventDefault();
-  location.reload();
+  // 先让浏览器重新拿一次网页本身（不然刷新后可能还是缓存里的旧网页，要的还是那些没了的文件）
+  fetch(location.href, { cache: 'reload' })
+    .catch(() => {})
+    .finally(() => location.reload());
 });
 
 const params = new URLSearchParams(location.search);

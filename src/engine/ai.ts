@@ -16,7 +16,7 @@ import {
 import { ROLES, roleName, type RoleId, type Team } from './roles';
 import { seeded, shuffle, type Rng } from './rng';
 import { drunkFakeChoices, marionetteFakeChoices, replaceRole, setCount } from './setup';
-import { abilityNoSetup, hadikhiaLifeLines, librarianZeroLines, lilmonstaPhoneLines, phoneDuskLines, slotLines } from './scripts';
+import { abilityNoSetup, hadikhiaLifeLines, lilmonstaPhoneLines, zeroCard, phoneDuskLines, slotLines } from './scripts';
 import type { GameState, SlotId } from './types';
 
 /** AI 说书人能带的剧本 */
@@ -278,7 +278,7 @@ export function aiPlan(s: GameState, deps: { spyRows: (s: GameState) => string[]
       const card: AiCard =
         v.role && v.seats
           ? { title: `${seatName(v.seats[0])}和${seatName(v.seats[1])}之中有一人是`, big: [roleName(v.role)], lines: lines(eff) }
-          : { title: '场上没有外来者', big: ['0'], lines: librarianZeroLines(s.style) };
+          : zeroCard(s.style);
       return { send: [{ n: me, tag: 'info', card }], payload: { kind: 'pair', info: v, truth: c.truth, twist: !!c.twist } };
     }
     case 'chef':
@@ -603,7 +603,7 @@ function bmrPlan(s: GameState, eff: SlotId, me: number, lines: (sl: SlotId) => s
     case 'godfather': {
       if (s.night > 1) return pickOne(roleName('godfather'), ['今天有外来者死了。请选择一名玩家，他会死亡。']);
       const outs = godfatherOutsiders(s);
-      const card: AiCard = outs.length ? { title: '这些外来者在场', big: outs.map(roleName) } : { title: '场上没有外来者', big: ['0'] };
+      const card: AiCard = outs.length ? { title: '这些外来者在场', big: outs.map(roleName) } : { big: ['场上没有外来者'] };
       return { send: [{ n: me, tag: 'info', card }], payload: none };
     }
     case 'devilsadvocate': {

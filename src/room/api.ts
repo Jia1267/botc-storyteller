@@ -2,7 +2,7 @@ import { endAt, get, limitToFirst, onDisconnect, onValue, orderByValue, push, qu
 import { track } from '../archive';
 import type { CardContent } from '../ui/common';
 import { db, signIn } from './firebase';
-import { ROOM_TTL, gotKey, newRoomCode, pickKey, roomPath, type Acks, type AiActs, type AiPublic, type EndInfo, type MsgBody, type PickAnswer, type PubLog, type RoomMeta, type RoomMsg, type SeatInfo } from './protocol';
+import { ROOM_TTL, gotKey, readEnd, newRoomCode, pickKey, roomPath, type Acks, type AiActs, type AiPublic, type EndInfo, type MsgBody, type PickAnswer, type PubLog, type RoomMeta, type RoomMsg, type SeatInfo } from './protocol';
 
 export { signIn };
 
@@ -112,7 +112,7 @@ export const setMvp = (code: string, mvp: Record<string, number>, voters: number
   );
 
 /** 复盘（只有开房设备读得到） */
-export const watchEnd = (code: string, cb: (end: EndInfo | null) => void) => onValue(ref(db, roomPath(code, 'end')), (s) => cb(s.val()));
+export const watchEnd = (code: string, cb: (end: EndInfo | null) => void) => onValue(ref(db, roomPath(code, 'end')), (s) => cb(readEnd(s.val())));
 
 /** 发身份：每个人的角色卡放到他手机上（随时能看），同时弹一条"你的角色"等他点看完了。返回每个座位那条消息的 id */
 export async function dealRoles(code: string, cards: Record<number, CardContent>): Promise<Record<number, string>> {
@@ -211,7 +211,14 @@ export const watchPrivate = (
   n: number,
   cb: (p: { role?: CardContent; msgs?: Record<string, RoomMsg>; end?: EndInfo }) => void,
   onErr?: (e: Error) => void,
-) => onValue(ref(db, roomPath(code, 'priv', n)), (s) => cb(s.val() ?? {}), onErr);
+) => onValue(
+    ref(db, roomPath(code, 'priv', n)),
+    (s) => {
+      const p = s.val() ?? {};
+      cb(p.end ? { ...p, end: readEnd(p.end) } : p);
+    },
+    onErr,
+  );
 
 export const ackMsg = (code: string, n: number, id: string) => set(ref(db, roomPath(code, 'acks', n, id)), Date.now());
 

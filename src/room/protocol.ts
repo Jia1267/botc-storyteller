@@ -128,6 +128,15 @@ export interface EndInfo {
   /** MVP 票数：{ 座位: 票数 }；只公开票数，不公开谁投了谁 */
   mvp?: Record<string, number>;
   voters?: number;
+  /** 哪一局（剧本 + 开局角色）：撤销结束再结束一次，手机上还算同一局 */
+  game?: string;
+}
+
+/** 数据库读回来的复盘：座位号做键的票数会被读成数组（[null, 1]），换回 { 座位: 票数 }，空位去掉 */
+export function readEnd<T extends EndInfo | null | undefined>(e: T): T {
+  if (!e?.mvp) return e;
+  const mvp = Object.fromEntries(Object.entries(e.mvp).filter(([, v]) => typeof v === 'number' && v > 0));
+  return { ...e, mvp };
 }
 
 export interface SeatInfo {

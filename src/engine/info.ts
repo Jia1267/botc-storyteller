@@ -23,7 +23,7 @@ export type Verdict = 'true' | 'twist' | 'false';
 const sorted = (a: number, b: number): [number, number] => (a < b ? [a, b] : [b, a]);
 
 export function pairLabel(p: PairInfo): string {
-  if (p.role === null || !p.seats) return '比 0（握拳）：场上没有外来者';
+  if (p.role === null || !p.seats) return '场上没有外来者';
   return `给他看【${roleName(p.role)}】，指向 ${seatName(p.seats[0])} 和 ${seatName(p.seats[1])}`;
 }
 

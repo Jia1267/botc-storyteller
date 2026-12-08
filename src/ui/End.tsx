@@ -198,6 +198,7 @@ const fateText = (x: Seat) => (x.alive ? '存活' : `第${x.death?.night}${x.dea
 export function endInfo(s: GameState): EndInfo {
   return {
     at: s.endedAt ?? 0,
+    game: gameKey(s),
     winner: s.winner ?? 'good',
     reason: s.winReason ?? '',
     seats: s.seats.map((x) => ({ n: x.n, role: roleText(x), evil: isEvil(x), fate: fateText(x), note: seatNote(s, x) || undefined })),
