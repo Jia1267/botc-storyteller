@@ -294,6 +294,9 @@ export function seatNeighbors(s: GameState, n: number): number[] {
 
 export const seatLabel = (s: GameState, n: number) => `${seatName(n)}（${roleName(seatOf(s, n).role)}）`;
 
+/** 推荐用的随机种子按"发生过几件事"算：说书人的更正注记不算，记一条更正不会让推荐的内容自己换掉 */
+export const eventCount = (s: GameState) => s.log.reduce((k, e) => k + (e.fix ? 0 : 1), 0);
+
 export function addLog(s: GameState, phase: LogEntry['phase'], text: string, truth?: boolean) {
   s.log.push({ night: s.night, phase, text, truth: truth === undefined ? undefined : truth ? 'true' : 'false' });
 }

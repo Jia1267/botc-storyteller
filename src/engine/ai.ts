@@ -2,7 +2,7 @@
 // 要选人的步骤去问他（手机上选），要给信息的步骤按"让局势最均衡"的推荐给法给；
 // 和真人说书人模式用同一套引擎，只是把说书人点的那一下换成了推荐的那个选项。
 import { balance, recommend } from './balance';
-import { AI_EXCLUDED, actorFor, believedRole, circleOrder, demonSeat, hasAbility, inPlay, isDemonSeat, isEvil, lilMonsta, malfunction, scriptOf, seatName, seatOf, teamOf } from './core';
+import { AI_EXCLUDED, eventCount, actorFor, believedRole, circleOrder, demonSeat, hasAbility, inPlay, isDemonSeat, isEvil, lilMonsta, malfunction, scriptOf, seatName, seatOf, teamOf } from './core';
 import {
   currentSlot, demonKillPreview, effectiveSlot, fangguJumps, godfatherOutsiders, goonTriggered, minionSeats, pithagBlock, previewImp, previewSlayer, previewVirgin, slotActor,
   type SlotPayload,
@@ -148,7 +148,7 @@ const roleOpts = (rs: RoleId[]) => rs.map((r) => ({ id: r, label: roleName(r), e
 const deadSeats = (s: GameState) => s.seats.filter((x) => !x.alive).map((x) => x.n);
 
 /** 和真人模式的"推荐"用同一个随机数：同一步算出来的推荐一样 */
-const rngOf = (s: GameState, extra = 0): Rng => seeded(s.log.length * 7919 + s.night * 131 + (s.ns?.slot ?? 0) * 17 + extra);
+const rngOf = (s: GameState, extra = 0): Rng => seeded(eventCount(s) * 7919 + s.night * 131 + (s.ns?.slot ?? 0) * 17 + extra);
 const best = <T,>(s: GameState, choices: { value: T; lean: number }[], extra: number): number =>
   recommend(choices as Parameters<typeof recommend>[0], balance(s).score, rngOf(s, extra));
 

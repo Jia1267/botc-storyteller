@@ -1,7 +1,7 @@
 // AI 说书人的后台主持：每次看一眼现在该做什么，只做一件事（发一条消息、记一步、改一下公开进度）。
 // 不依赖 React：平板上由 useAiHost 每半秒调一次；测试里用假的房间一局一局地跑。
 import { AI_DEFAULTS, aiPlan, aiSlayer, aiVirgin, tallyHands, voteOrder, type AiAnswer, type AiAsk, type AiDone, type AiMsg } from '../../engine/ai';
-import { clone, hasAbility, isDemonSeat, malfunction, scriptOf, seatName, seatOf, teamOf } from '../../engine/core';
+import { clone, eventCount, hasAbility, isDemonSeat, malfunction, scriptOf, seatName, seatOf, teamOf } from '../../engine/core';
 import {
   alsaahirCorrect, alsaahirGuess, completeSlot, currentSlot, execute, fearmongerNominates, finishDay, goonInformed, klutzChoose, klutzNeedsChoice, moonchildChoose,
   moonchildNeedsChoice, nomResults, nominateVirgin, pacifistCanSave, slayerShoot, voteNeed, witchActive, witchStrikes,
@@ -309,7 +309,7 @@ export async function aiStep(c: AiCtx): Promise<void> {
         let pacifist = false;
         if (block && pacifistCanSave(s, block)) {
           const ch = pacifistChoices(s, block);
-          pacifist = !!ch[recommend(ch, balance(s).score, seeded(s.log.length * 7919 + 91))]?.value;
+          pacifist = !!ch[recommend(ch, balance(s).score, seeded(eventCount(s) * 7919 + 91))]?.value;
         }
         commit((st) => execute(st, block, '被处决', { pacifist }));
         return;

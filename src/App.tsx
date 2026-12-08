@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { currentSlot, slotActor } from './engine/flow';
-import { addLog, circleOrder, scriptOf, seatName } from './engine/core';
+import { circleOrder, scriptOf, seatName } from './engine/core';
 import { aiMissing } from './engine/ai';
 import { SLOT_TITLE } from './engine/scripts';
 import { useGame } from './store';
@@ -100,9 +100,12 @@ export default function App() {
   const ring = s.phase === 'deal' || s.phase === 'day' || s.phase === 'end' ? { order: circleOrder(s), alive: s.seats.filter((x) => x.alive).map((x) => x.n) } : undefined;
 
   // 说书人改了已经发到玩家手机上的信息：复盘里写清楚他先看到什么、后来改成什么
-  const cardText = (b: MsgBody) => [b.card.title, ...(b.card.big ?? []), b.card.note].filter(Boolean).join(' ');
+  // 记成注记（fix）：不算游戏里发生的事，不改变推荐的随机种子
+  const cardText = (b: MsgBody) => [b.card.title, (b.card.big ?? []).join('、')].filter(Boolean).join('：');
   const onCorrect = (n: number, before: MsgBody, after: MsgBody) =>
-    g.tweak((st) => addLog(st, st.phase === 'day' ? 'day' : 'night', `说书人改了发给 ${seatName(n)} 的信息：先发的是「${cardText(before)}」，后来改成「${cardText(after)}」（手机上标了"以这条为准"）`));
+    g.tweak((st) =>
+      st.log.push({ night: st.night, phase: st.phase === 'day' ? 'day' : 'night', fix: true, text: `说书人改了发给 ${seatName(n)} 的信息：先发的是「${cardText(before)}」，后来改成「${cardText(after)}」（手机上标了"以这条为准"）` }),
+    );
 
   // AI 说书人局：平板是公共屏幕，不显示魔典、菜单这些说书人自己看的东西
   if (s.ai)

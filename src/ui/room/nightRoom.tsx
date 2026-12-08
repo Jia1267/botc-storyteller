@@ -2,7 +2,7 @@
 // - 要选人的步骤：一进这一步就把"选几个人"（或选角色、是否、写一句话）发到他手机上，他选的人自动填到这一步（说书人可以改），选完才能下一步；
 // - 要给信息的步骤：说书人确认后点「发给 N 号」，他点了"看完了"才能下一步；
 // - 今晚没有行动的人：在夜里随机某一步收到"今晚你没有行动"，这样谁也看不出谁有行动。天亮要等所有人都点完。
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { demonSeat, seatName, teamOf, wakesAs } from '../../engine/core';
 import { currentSlot, minionSeats, pendingActors, shouldRun, slotActor, slotsFor } from '../../engine/flow';
 import type { GameState, Seat, SlotId } from '../../engine/types';
@@ -167,14 +167,24 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
   const unsent = xs.filter((_, i) => sts[i] === 'none' || sts[i] === 'changed');
   const unread = xs.filter((_, i) => sts[i] !== 'read');
   const [busy, setBusy] = useState(false);
-  // 告诉"你要做"哪些人发出去以后又改了
-  const setChanged = useContext(StepCtx)?.setChanged;
-  const chKey = xs.filter((_, i) => sts[i] === 'changed').map((x) => x.n).join();
-  useEffect(() => {
-    if (!setChanged) return;
-    setChanged(chKey ? chKey.split(',').map(Number) : []);
-    return () => setChanged([]);
-  }, [chKey, setChanged]);
+  // "你要做"的说法和底部按钮用同一份状态：在画面出来之前就交给这一步（不会有一下子对不上）
+  const setPhone = useContext(StepCtx)?.setPhone;
+  const hookId = useId();
+  // 还没选好要给什么（手动指定没填完）：没有可发的
+  const pubKey = on
+    ? `${xs.filter((_, i) => sts[i] !== 'none' && sts[i] !== 'changed').map((x) => x.n).join()}|${xs.filter((_, i) => sts[i] === 'changed').map((x) => x.n).join()}`
+    : items.length === 0
+      ? 'unready'
+      : '';
+  useLayoutEffect(() => {
+    if (!setPhone) return;
+    if (pubKey === 'unready') setPhone(hookId, { sent: [], changed: [], unready: true });
+    else {
+      const [sent, changed] = pubKey.split('|').map((x) => (x ? x.split(',').map(Number) : []));
+      setPhone(hookId, pubKey ? { sent, changed: changed ?? [] } : null);
+    }
+    return () => setPhone(hookId, null);
+  }, [pubKey, setPhone, hookId]);
   return {
     on,
     changed: sts.includes('changed'),
@@ -230,25 +240,44 @@ function ResendButton({ className, onResend }: { className: string; onResend: ()
   );
 }
 
-/** 现在是第几夜第几步（"你要做"里判断这一步的消息发出去了没有） */
-export const StepCtx = createContext<{ night: number; step: number; changed: number[]; setChanged: (ns: number[]) => void } | null>(null);
-/** 包住这一步：记下"发出去以后又改了给法"的座位，"你要做"跟着改说法 */
+/** 这一步发到手机上的状态（由 usePhoneSend 交上来）：哪些人已经发了、哪些发了以后又改了 */
+type PhonePub = { sent: number[]; changed: number[]; unready?: boolean };
+/** 现在是第几夜第几步，以及这一步的发送状态（"你要做"和底部按钮看的是同一份） */
+export const StepCtx = createContext<{ night: number; step: number; phone: PhonePub | null; setPhone: (id: string, p: PhonePub | null) => void } | null>(null);
 export function StepProvider({ night, step, children }: { night: number; step: number; children: ReactNode }) {
-  const [changed, setChanged] = useState<number[]>([]);
-  return <StepCtx.Provider value={{ night, step, changed, setChanged }}>{children}</StepCtx.Provider>;
+  const [pubs, setPubs] = useState<Record<string, PhonePub>>({});
+  const setPhone = useCallback((id: string, p: PhonePub | null) => {
+    setPubs((xs) => {
+      if (!p) {
+        if (!(id in xs)) return xs;
+        const { [id]: _, ...rest } = xs; // eslint-disable-line @typescript-eslint/no-unused-vars
+        return rest;
+      }
+      return { ...xs, [id]: p };
+    });
+  }, []);
+  const all = Object.values(pubs);
+  const phone = all.length ? { sent: all.flatMap((x) => x.sent), changed: all.flatMap((x) => x.changed), unready: all.every((x) => x.unready) } : null;
+  return <StepCtx.Provider value={{ night, step, phone, setPhone }}>{children}</StepCtx.Provider>;
 }
 
-/** "你要做"里的发送说明：没发时写「点发给 X」，发出去以后改成"已经发给 X" */
+/**
+ * "你要做"里的发送说明。只照着底部按钮那份状态说：
+ * 改过 → "你改了给法，点「改了：重新发给 X」"；都发了 → "已经发给 X"；其余（还没发、还没选好、没用手机）→ "点「发给 X」"，绝不说没发生的"已经发了"。
+ */
 export function SendLine({ ns, what }: { ns: number[]; what: ReactNode }) {
-  const room = useRoom();
-  const st = useContext(StepCtx);
-  const sent =
-    !!st && phonesOn(room) && ns.length > 0 && ns.every((n) => Object.values(room.msgs[n] ?? {}).some((m) => m.id.startsWith(`N${st.night}-${st.step}-${n}-`) && !m.ask));
-  // 发出去以后又换了给法：手机上还是旧的，要重发
-  const changed = sent && ns.some((n) => st!.changed.includes(n));
+  const p = useContext(StepCtx)?.phone;
+  const changed = !!p && ns.some((n) => p.changed.includes(n));
+  const sent = !!p && ns.length > 0 && ns.every((n) => p.sent.includes(n));
   return (
     <>
-      {changed ? `你改了给法，点「改了：重新发给 ${names(ns)}」：` : sent ? `已经发给 ${names(ns)}：` : `点「发给 ${names(ns)}」：`}
+      {changed
+        ? `你改了给法，点「改了：重新发给 ${names(ns)}」：`
+        : sent
+          ? `已经发给 ${names(ns)}：`
+          : p?.unready
+            ? `先选好给什么，再点「发给 ${names(ns)}」：`
+            : `点「发给 ${names(ns)}」：`}
       {what}
     </>
   );

@@ -90,7 +90,7 @@ function DealScreen({ g }: { g: Game }) {
         <div className="stack">
           <div className="step-head">
             <span className="kicker">
-              发身份 · {s.dealIndex + 1} / {s.seats.length}
+              发身份 · {s.dealIndex + 1}{to - s.dealIndex > 1 ? `–${to}` : ''} / {s.seats.length}
             </span>
             <h2 style={{ marginTop: 8 }}>{skipped.map((x) => seatName(x.n)).join('、')} 已经看过身份了</h2>
           </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { trimArchive } from './archive';
-import { clone } from './engine/core';
+import { clone, eventCount } from './engine/core';
 import { aiSetCount } from './engine/ai';
 import { newGame, setScript } from './engine/setup';
 import { seeded, type Rng } from './engine/rng';
@@ -119,5 +119,5 @@ export type Game = ReturnType<typeof useGame>;
 
 /** 每一步的推荐用固定种子：刷新页面后推荐不会变 */
 export function stepRng(s: GameState, extra = 0): Rng {
-  return seeded(s.log.length * 7919 + s.night * 131 + (s.ns?.slot ?? 0) * 17 + extra);
+  return seeded(eventCount(s) * 7919 + s.night * 131 + (s.ns?.slot ?? 0) * 17 + extra);
 }
