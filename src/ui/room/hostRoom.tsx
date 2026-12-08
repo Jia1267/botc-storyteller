@@ -482,7 +482,8 @@ function SeatList({ seatNs, status }: { seatNs: number[]; status?: (n: number) =
               {x && <span className="dim">{x.online ? ' · 在线' : ' · 断线'}</span>}
             </span>
             {status?.(n)}
-            {x && !status &&
+            {/* 游戏结束了，空出座位没有用 */}
+            {x && !status && room.meta?.phase !== 'end' &&
               (room.meta?.phase === 'game' ? (
                 <ConfirmButton className="btn btn-ghost btn-sm" label="空出" ariaLabel={`空出 ${seatLabel(n)}`} confirmLabel="再点一次：让他离座" onConfirm={() => room.free(n)} />
               ) : (

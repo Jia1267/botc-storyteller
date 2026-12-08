@@ -34,7 +34,7 @@ import { GrimoirePanel, spyRows } from './Grimoire';
 import { Icon } from './icons';
 import { KlutzPrompt, MoonchildPrompt, PixiePrompt, promptPending } from './Prompts';
 import { useRoom } from './room/hostRoom';
-import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepProvider } from './room/nightRoom';
+import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepProvider, StepScope, useStepState } from './room/nightRoom';
 
 interface StepProps {
   g: Game;
@@ -49,6 +49,7 @@ export function NightScreen({ g }: { g: Game }) {
   const { cur, visible, pos } = nightProgress(s);
   const eff = effectiveSlot(s, slot);
   const table = useContext(TableCtx);
+  const room = useRoom();
 
   return (
     <main className="main split night">
@@ -72,9 +73,14 @@ export function NightScreen({ g }: { g: Game }) {
           </h2>
           {actor && !(slot === 'lunatic' && s.night === 1) && slot !== 'farmer' && slot !== 'barista' && !(slot === 'king' && s.night === 1) && <ActorLine s={s} actor={actor} slot={eff} />}
         </div>
-        <StepProvider night={s.night} step={s.ns!.slot}>
-          <SlotBody g={g} s={s} slot={eff} actor={actor} />
-        </StepProvider>
+        {/* 开着房间、刷新后还没读到房间：先别显示这一步（不然会先闪一下当面流程，手快能点到"完成"） */}
+        {room.code && !room.loaded ? (
+          <p className="dim">正在读取房间 {room.code}，看这一步要不要发到手机上…</p>
+        ) : (
+          <StepProvider night={s.night} step={s.ns!.slot} who={actor?.n ?? 0} game={s.seats.map((x) => `${x.n}:${x.role}`).join()}>
+            <SlotBody g={g} s={s} slot={eff} actor={actor} />
+          </StepProvider>
+        )}
       </div>
       {s.ns!.goonInform && <GoonInformSheet g={g} />}
       <NightPhones s={s} />
@@ -208,7 +214,8 @@ function useDone(g: Game) {
 }
 
 /** 选完人以后，结果那一段出现在下面：自动滚过去，免得手机上没看到就点了"完成" */
-function Reveal({ children, enabled = true }: { children: ReactNode; enabled?: boolean }) {
+/** scope：和 key 一样的值。里面记在本机的选择跟着它分开存（换了人、换了角色就是新的一份） */
+function Reveal({ children, enabled = true, scope = '' }: { children: ReactNode; enabled?: boolean; scope?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!enabled) return;
@@ -218,7 +225,7 @@ function Reveal({ children, enabled = true }: { children: ReactNode; enabled?: b
   }, [enabled]);
   return (
     <div ref={ref} className="stack reveal">
-      {children}
+      <StepScope scope={scope}>{children}</StepScope>
     </div>
   );
 }
@@ -734,7 +741,7 @@ function TargetStep({
 }) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@737', []);
   const notSelf = slot === 'monk' || slot === 'butler' || slot === 'bureaucrat' || slot === 'thief' || slot === 'ogre' || slot === 'qutler';
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, slot);
   // 魔鬼代言人、驱魔人：不能和上一晚选同一个人
@@ -799,17 +806,17 @@ function TargetStep({
       <GoonNote s={s} actor={actor} picks={t} slot={slot} />
       <p className="dim">{note}</p>
       {exorcisedDemon && extra.on && (
-        <Reveal key={exorcisedDemon}>
+        <Reveal key={exorcisedDemon} scope={String(exorcisedDemon)}>
           <DoBox title="他选中了恶魔" items={[sendTo([exorcisedDemon], `恶魔手机上会显示驱魔人是 ${seatName(actor.n)}，今晚他不用醒。`)]} />
         </Reveal>
       )}
       {preachedMinion && extra.on && (
-        <Reveal key={preachedMinion}>
+        <Reveal key={preachedMinion} scope={String(preachedMinion)}>
           <DoBox title="他选中了爪牙" items={[sendTo([preachedMinion], `那个爪牙手机上会显示传教士选中了他，他从现在起没有能力。`)]} />
         </Reveal>
       )}
       {exorcisedDemon && !extra.on && (
-        <Reveal key={exorcisedDemon}>
+        <Reveal key={exorcisedDemon} scope={String(exorcisedDemon)}>
           <DoBox
             title="他选中了恶魔：接着叫醒恶魔"
             items={[
@@ -824,7 +831,7 @@ function TargetStep({
         </Reveal>
       )}
       {preachedMinion && !extra.on && (
-        <Reveal key={preachedMinion}>
+        <Reveal key={preachedMinion} scope={String(preachedMinion)}>
           <DoBox title="他选中了爪牙：接着叫醒那个爪牙" items={[wake(preachedMinion), '点「给爪牙看」：传教士选中了你。告诉他从现在起他没有能力了。', sleep]} />
         </Reveal>
       )}
@@ -859,9 +866,9 @@ function PairStep({ g, s, actor, kind }: StepProps & { kind: PairKind }) {
   const ui = useUi();
   const choices = useMemo(() => pairChoices(s, kind, actor.n, stepRng(s)), [s, kind, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
-  const [mRole, setMRole] = useState<RoleId | 'zero' | null>(null);
-  const [mSeats, setMSeats] = useState<number[]>([]);
+  const [sel, setSel] = useStepState(`sel@862:${choices.map((c) => c.key).join('|')}`, rec);
+  const [mRole, setMRole] = useStepState<RoleId | 'zero' | null>('mRole@863', null);
+  const [mSeats, setMSeats] = useStepState<number[]>('mSeats@864', []);
   const lie = mustLie(s, kind);
   const healthy = !malfunction(s, actor.n) && !lie;
 
@@ -959,8 +966,8 @@ function NumberStep({ g, s, actor, kind }: StepProps & { kind: 'chef' | 'empath'
   const done = useDone(g);
   const choices = useMemo(() => numberChoices(s, kind, actor.n), [s, kind, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
-  const [mNum, setMNum] = useState<number | null>(null);
+  const [sel, setSel] = useStepState(`sel@962:${choices.map((c) => c.key).join('|')}`, rec);
+  const [mNum, setMNum] = useStepState<number | null>('mNum@963', null);
   const lie = mustLie(s, kind);
   const healthy = !malfunction(s, actor.n) && !lie;
   const legal = legalNumbers(s, kind, actor.n);
@@ -1030,7 +1037,7 @@ function NumberStep({ g, s, actor, kind }: StepProps & { kind: 'chef' | 'empath'
 /* ---------------- 占卜师 ---------------- */
 
 function FortuneStep({ g, s, actor }: StepProps) {
-  const [picks, setPicks] = useState<number[]>([]);
+  const [picks, setPicks] = useStepState<number[]>('picks@1033', []);
   const phone = usePhoneAsk(s, actor.n, { count: 2, title: roleName('fortuneteller'), lines: slotLines('fortuneteller', s.style) }, setPicks);
   return (
     <>
@@ -1044,7 +1051,7 @@ function FortuneStep({ g, s, actor }: StepProps) {
       )}
       <SeatPicker s={s} selected={picks} max={2} onChange={setPicks} label={phone.on ? '他选了哪两个人？' : '他指了哪两个人？'} />
       {picks.length === 2 ? (
-        <Reveal key={[...picks].sort().join()}>
+        <Reveal key={[...picks].sort().join()} scope={String([...picks].sort().join())}>
           <FortuneAnswer g={g} s={s} actor={actor} picks={picks as [number, number]} wait={phone.wait} />
         </Reveal>
       ) : (
@@ -1061,7 +1068,7 @@ function FortuneAnswer({ g, s, actor, picks, wait }: StepProps & { picks: [numbe
   const done = useDone(g);
   const choices = useMemo(() => fortuneChoices(s, actor.n, picks), [s, actor.n, picks]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, picks[0] * 31 + picks[1])), [choices, s, picks]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@1064:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel];
   const phoneOn = usePhoneOn(actor.n);
   const phone = usePhoneSend(s, [{ n: actor.n, tag: 'info', body: { card: { title: `${seatName(picks[0])}和${seatName(picks[1])}之中`, big: [c.value ? '有恶魔' : '没有恶魔'] } } }]);
@@ -1147,7 +1154,7 @@ function NewDemonStep({ g, s, actor }: StepProps) {
 /* ---------------- 恶魔杀人：小恶魔 / 涡流 ---------------- */
 
 function ImpStep({ g, s, actor, slot }: StepProps & { slot: 'imp' | 'vortox' }) {
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@1150', []);
   const phone = usePhoneAsk(s, actor.n, { count: 1, title: roleName(slot), lines: slotLines(slot, s.style) }, setT);
   return (
     <>
@@ -1161,7 +1168,7 @@ function ImpStep({ g, s, actor, slot }: StepProps & { slot: 'imp' | 'vortox' }) 
       )}
       <SeatPicker s={s} selected={t} max={1} onChange={setT} label="他要杀谁？" />
       {t.length ? (
-        <Reveal key={t[0]}>
+        <Reveal key={t[0]} scope={String(t[0])}>
           <ImpOutcome g={g} s={s} actor={actor} target={t[0]} slot={slot} wait={phone.wait} />
         </Reveal>
       ) : (
@@ -1183,7 +1190,7 @@ function ImpOutcome({ g, s, actor, target, slot, wait }: StepProps & { target: n
     [s, target, actor.n, pv.kind],
   );
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, target + 1)), [choices, s, target]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@1186:${choices.map((c) => c.key).join('|')}`, rec);
   const picked = choices[sel]?.value;
   const dname = roleName(actor.role);
 
@@ -1239,7 +1246,7 @@ function ImpOutcome({ g, s, actor, target, slot, wait }: StepProps & { target: n
 /* ---------------- 守鸦人 / 送葬者 ---------------- */
 
 function RevealStep({ g, s, actor, kind }: StepProps & { kind: 'ravenkeeper' | 'undertaker' }) {
-  const [pick, setPick] = useState<number[]>(kind === 'undertaker' && s.lastExecution ? [s.lastExecution.seat] : []);
+  const [pick, setPick] = useStepState<number[]>('pick@1242', kind === 'undertaker' && s.lastExecution ? [s.lastExecution.seat] : []);
   const subject = pick[0];
   const phone = usePhoneAsk(s, actor.n, { count: 1, title: roleName('ravenkeeper'), lines: slotLines('ravenkeeper', s.style), off: kind !== 'ravenkeeper' }, setPick);
   return (
@@ -1262,7 +1269,7 @@ function RevealStep({ g, s, actor, kind }: StepProps & { kind: 'ravenkeeper' | '
         </p>
       )}
       {subject ? (
-        <Reveal key={subject} enabled={kind === 'ravenkeeper'}>
+        <Reveal key={subject} scope={String(subject)} enabled={kind === 'ravenkeeper'}>
           <RevealAnswer g={g} s={s} actor={actor} kind={kind} subject={subject} wait={phone.wait} />
         </Reveal>
       ) : (
@@ -1277,8 +1284,8 @@ function RevealAnswer({ g, s, actor, kind, subject, wait }: StepProps & { kind: 
   const ui = useUi();
   const choices = useMemo(() => revealChoices(s, actor.n, subject, stepRng(s, subject), kind), [s, actor.n, subject, kind]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, subject + 1)), [choices, s, subject]);
-  const [sel, setSel] = useState(rec);
-  const [mRole, setMRole] = useState<RoleId | null>(null);
+  const [sel, setSel] = useStepState(`sel@1280:${choices.map((c) => c.key).join('|')}`, rec);
+  const [mRole, setMRole] = useStepState<RoleId | null>('mRole@1281', null);
   const lie = mustLie(s, kind);
   const healthy = !malfunction(s, actor.n) && !lie;
   const verdict = mRole ? revealVerdict(s, subject, mRole) : null;
@@ -1342,7 +1349,7 @@ function RevealAnswer({ g, s, actor, kind, subject, wait }: StepProps & { kind: 
 function LunaticStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@1345', []);
   const d = demonSeat(s);
   const fake = s.lunaticFake ? roleName(s.lunaticFake) : '恶魔';
   const fakeLines = s.lunaticFake && slotLines(s.lunaticFake as SlotId, s.style).length ? slotLines(s.lunaticFake as SlotId, s.style) : slotLines('lunatic', s.style);
@@ -1418,7 +1425,7 @@ function LunaticStep({ g, s, actor }: StepProps) {
       )}
       <SeatPicker s={s} selected={t} max={1} onChange={setT} label="疯子指了谁？" />
       {informed.length > 0 && (
-        <Reveal key={t[0]}>
+        <Reveal key={t[0]} scope={String(t[0])}>
           {phone.on ? <DoBox items={[sendTo([d!.n], `真恶魔手机上会显示疯子是 ${seatName(actor.n)}、他选了 ${seatName(t[0])}。`)]} /> : <DoBox title="然后告诉真恶魔" items={informed} />}
         </Reveal>
       )}
@@ -1432,7 +1439,7 @@ function LunaticStep({ g, s, actor }: StepProps) {
 function LunaticFirstNight({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@1435', []);
   const d = demonSeat(s);
   const fake = s.lunaticFake ? roleName(s.lunaticFake) : '恶魔';
   const nMin = minionSeats(s).length;
@@ -1536,7 +1543,7 @@ function LilMonstaStep({ g, s }: { g: Game; s: GameState }) {
   const minions = s.seats.filter((x) => x.alive && ROLES[x.role].team === 'minion');
   const locked = s.babysitterLocked && s.babysitter ? [s.babysitter] : null;
   // 每晚都要重新问爪牙，不默认填昨晚的人
-  const [bs, setBs] = useState<number[]>(locked ?? []);
+  const [bs, setBs] = useStepState<number[]>('bs@1539', locked ?? []);
   const last = s.night > 1 && s.babysitter && !locked ? s.babysitter : null;
   const lunatic = s.seats.find((x) => x.role === 'lunatic' && x.alive);
   const nonMinions = s.seats.filter((x) => !minions.includes(x)).map((x) => x.n);
@@ -1617,8 +1624,8 @@ function LilKill({ g, s, babysitter, send }: { g: Game; s: GameState; babysitter
   const view = useMemo(() => ({ ...s, babysitter }), [s, babysitter]);
   const choices = useMemo(() => lilKillChoices(view, stepRng(s, babysitter)), [view, s, babysitter]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, babysitter + 2)), [choices, s, babysitter]);
-  const [sel, setSel] = useState(rec);
-  const [manual, setManual] = useState<number[]>([]);
+  const [sel, setSel] = useStepState(`sel@1620:${choices.map((c) => c.key).join('|')}`, rec);
+  const [manual, setManual] = useStepState<number[]>('manual@1621', []);
   const kill = sel >= 0 ? choices[sel]?.value : manual[0];
   const blocked = s.seats.filter((x) => !x.alive || x.n === babysitter).map((x) => x.n);
   return (
@@ -1651,8 +1658,8 @@ function LilKill({ g, s, babysitter, send }: { g: Game; s: GameState; babysitter
 /** 寡妇分两屏：先让她看魔典下毒，再单独一屏告诉一名善良玩家"寡妇在场" */
 function WidowStep({ g, s, actor }: StepProps) {
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
-  const [inform, setInform] = useState(false);
+  const [t, setT] = useStepState<number[]>('t@1654', []);
+  const [inform, setInform] = useStepState('inform@1655', false);
   const goto = (v: boolean) => {
     setInform(v);
     window.scrollTo(0, 0);
@@ -1704,8 +1711,8 @@ function WidowInform({ g, s, actor, target, onBack }: StepProps & { target: numb
   const view = useMemo(() => ({ ...s, widowPoison: target }), [s, target]);
   const choices = useMemo(() => widowInformChoices(view, stepRng(s, target)), [view, s, target]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, target + 3)), [choices, s, target]);
-  const [sel, setSel] = useState(rec);
-  const [manual, setManual] = useState<number[]>([]);
+  const [sel, setSel] = useStepState(`sel@1707:${choices.map((c) => c.key).join('|')}`, rec);
+  const [manual, setManual] = useStepState<number[]>('manual@1708', []);
   const who = sel >= 0 ? choices[sel]?.value : manual[0];
   const evilSeats = s.seats.filter((x) => isEvil(x) || !x.alive).map((x) => x.n);
   const phoneOn = usePhoneOn(actor.n);
@@ -1760,7 +1767,7 @@ function PixieStep({ g, s, actor }: StepProps) {
   const ui = useUi();
   const choices = useMemo(() => pixieChoices(s, actor.n, stepRng(s)), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@1763:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel];
   const phoneOn = usePhoneOn(actor.n);
   const phone = usePhoneSend(s, c ? [infoTo(actor.n, roleCard(c.value, '这个镇民角色在场'), slotLines('pixie', s.style))] : []);
@@ -1786,7 +1793,7 @@ function PixieStep({ g, s, actor }: StepProps) {
 /* ---------------- 侍女 ---------------- */
 
 function ChambermaidStep({ g, s, actor }: StepProps) {
-  const [picks, setPicks] = useState<number[]>([]);
+  const [picks, setPicks] = useStepState<number[]>('picks@1789', []);
   const blocked = s.seats.filter((x) => !x.alive || x.n === actor.n).map((x) => x.n);
   const ask = usePhoneAsk(s, actor.n, { count: 2, title: roleName('chambermaid'), lines: slotLines('chambermaid', s.style), disabled: blocked }, setPicks);
   return (
@@ -1803,7 +1810,7 @@ function ChambermaidStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={picks} max={2} onChange={setPicks} disabled={blocked} label="她指了哪两个人？" collapse="她指了" />
       <GoonNote s={s} actor={actor} picks={picks} slot="chambermaid" />
       {picks.length === 2 ? (
-        <Reveal key={[...picks].sort().join()}>
+        <Reveal key={[...picks].sort().join()} scope={String([...picks].sort().join())}>
           <ChambermaidAnswer g={g} s={s} actor={actor} picks={picks} wait={ask.wait} />
         </Reveal>
       ) : (
@@ -1821,7 +1828,7 @@ function ChambermaidAnswer({ g, s, actor, picks, wait }: StepProps & { picks: nu
   const sick = !!goonTriggered(s, actor, picks, 'chambermaid');
   const choices = useMemo(() => chambermaidChoices(s, actor.n, picks, sick), [s, actor.n, picks, sick]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, picks[0] * 13 + picks[1])), [choices, s, picks]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@1824:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel];
   const phoneOn = usePhoneOn(actor.n);
   const phone = usePhoneSend(s, c ? [infoTo(actor.n, { title: `${seatsText(picks)} 中今晚因自己的能力醒来过的人数`, big: [String(c.value)] })] : []);
@@ -1842,7 +1849,7 @@ function DuchessStep({ g, s }: { g: Game; s: GameState }) {
   const done = useDone(g);
   const choices = useMemo(() => duchessChoices(s, stepRng(s)), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@1845:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel];
   const real = duchessCount(s);
   const numFor = (n: number) => (c && c.value.falseFor === n ? c.value.falseNum : real);
@@ -1878,7 +1885,7 @@ function BalloonStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const choices = useMemo(() => balloonistChoices(s, actor.n, stepRng(s)), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@1881:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel];
   usePoint(c ? [c.value.seat] : []);
   const phoneOn = usePhoneOn(actor.n);
@@ -1995,7 +2002,7 @@ function GodfatherStep({ g, s, actor }: StepProps) {
 /** 僵怖 / 教父（其他夜晚）：选一个人杀 */
 function KillStep({ g, s, actor, slot }: StepProps & { slot: 'zombuul' | 'godfather' }) {
   const done = useDone(g);
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@1998', []);
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, slot);
   const pv = t.length ? killPreview(s, t[0]) : null;
   const outs = diedOnDay(s, s.night - 1).filter((x) => teamOf(x.role) === 'outsider');
@@ -2019,7 +2026,7 @@ function KillStep({ g, s, actor, slot }: StepProps & { slot: 'zombuul' | 'godfat
       <SeatPicker s={s} selected={t} max={1} onChange={setT} label="他要杀谁？" />
       <GoonNote s={s} actor={actor} picks={t} slot={slot} />
       {pv && (
-        <Reveal key={t[0]}>
+        <Reveal key={t[0]} scope={String(t[0])}>
           <div className={`card${pv.dies && !bad ? ' card-evil' : ''}`}>
             <p>{bad ? '他中毒/醉酒：杀人无效，没有人会死。' : pv.text}</p>
           </div>
@@ -2036,7 +2043,7 @@ function FlowergirlStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const choices = useMemo(() => flowergirlChoices(s, actor.n), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@2039:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const voted = s.demonVotedDay === s.night - 1;
   const setVoted = (v: boolean) => g.commit((st) => (st.demonVotedDay = v ? st.night - 1 : 0));
@@ -2133,7 +2140,7 @@ function HarpyInform({ mad, second }: { mad: number; second: number }) {
 function HarpyStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@2136', []);
   const bad = malfunction(s, actor.n);
   const [mad, second] = t;
   const ask = usePhoneAsk(s, actor.n, { count: 2, ordered: true, title: '鹰身女妖（先选要疯狂的人，再选第二个人）', lines: slotLines('harpy', s.style) }, setT);
@@ -2151,7 +2158,7 @@ function HarpyStep({ g, s, actor }: StepProps) {
       )}
       <SeatPicker s={s} selected={t} max={2} onChange={setT} label="先点第一个人（要疯狂的人），再点第二个人" />
       {t.length === 2 && (
-        <Reveal key={t.join()}>
+        <Reveal key={t.join()} scope={String(t.join())}>
           {viaPhone ? <DoBox items={[sendTo([mad], `他手机上会显示：鹰身女妖选择了你，明天要疯狂地证明 ${seatName(second)} 是邪恶的。`)]} /> : <HarpyInform mad={mad} second={second} />}
           {bad && <p className="dim">她中毒/醉酒：照常走流程，但明天不会有人因此死亡。</p>}
         </Reveal>
@@ -2177,8 +2184,8 @@ function StHarpyStep({ g, s }: { g: Game; s: GameState }) {
   const ui = useUi();
   const choices = useMemo(() => stHarpyChoices(s, stepRng(s)), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
-  const [manual, setManual] = useState<number[]>([]);
+  const [sel, setSel] = useStepState(`sel@2180:${choices.map((c) => c.key).join('|')}`, rec);
+  const [manual, setManual] = useStepState<number[]>('manual@2181', []);
   const pick = sel >= 0 ? choices[sel]?.value : manual.length === 2 ? { mad: manual[0], second: manual[1] } : undefined;
   const phoneOn = usePhoneOn(pick?.mad);
   const phone = usePhoneSend(s, pick ? [harpyCard(pick.mad, pick.second)] : []);
@@ -2214,8 +2221,8 @@ function StPoisonStep({ g, s }: { g: Game; s: GameState }) {
   const done = useDone(g);
   const choices = useMemo(() => stPoisonChoices(s, stepRng(s)), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
-  const [manual, setManual] = useState<number[]>([]);
+  const [sel, setSel] = useStepState(`sel@2217:${choices.map((c) => c.key).join('|')}`, rec);
+  const [manual, setManual] = useStepState<number[]>('manual@2218', []);
   const t = sel >= 0 ? choices[sel]?.value : manual[0];
   return (
     <>
@@ -2240,7 +2247,7 @@ function StPoisonStep({ g, s }: { g: Game; s: GameState }) {
 }
 
 function DreamerStep({ g, s, actor }: StepProps) {
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@2243', []);
   const blocked = [actor.n, ...s.seats.filter((x) => x.traveller).map((x) => x.n)];
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: roleName('dreamer'), lines: slotLines('dreamer', s.style), disabled: blocked }, setT);
   return (
@@ -2255,7 +2262,7 @@ function DreamerStep({ g, s, actor }: StepProps) {
       )}
       <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={blocked} label="他指了谁？" collapse="他指了" />
       {t.length ? (
-        <Reveal key={t[0]}>
+        <Reveal key={t[0]} scope={String(t[0])}>
           <DreamerAnswer g={g} s={s} actor={actor} target={t[0]} wait={ask.wait} />
         </Reveal>
       ) : (
@@ -2273,7 +2280,7 @@ function DreamerAnswer({ g, s, actor, target, wait }: StepProps & { target: numb
   const ui = useUi();
   const choices = useMemo(() => dreamerChoices(s, actor.n, target, stepRng(s, target)), [s, actor.n, target]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, target + 1)), [choices, s, target]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@2276:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const phoneOn = usePhoneOn(actor.n);
   const phone = usePhoneSend(s, [infoTo(actor.n, { title: `${seatName(target)} 是这两个角色之一`, big: [roleName(c.value.good), roleName(c.value.evil)] })]);
@@ -2305,8 +2312,8 @@ function DreamerAnswer({ g, s, actor, target, wait }: StepProps & { target: numb
 
 function SeamstressStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [use, setUse] = useState<boolean | null>(null);
-  const [picks, setPicks] = useState<number[]>([]);
+  const [use, setUse] = useStepState<boolean | null>('use@2308', null);
+  const [picks, setPicks] = useStepState<number[]>('picks@2309', []);
   const ask = usePhoneAsk(
     s, actor.n, { count: 2, title: roleName('seamstress'), lines: slotLines('seamstress', s.style), disabled: [actor.n], skip: '今晚不用（整局只能用一次）' },
     (ns, a) => {
@@ -2327,7 +2334,7 @@ function SeamstressStep({ g, s, actor }: StepProps) {
       <TwoChoice value={use} onChange={setUse} yes="她要用" no="她不用（摇头）" />
       {use && <SeatPicker s={s} selected={picks} max={2} onChange={setPicks} disabled={[actor.n]} label="她指了哪两个人？" collapse="她指了" />}
       {use && picks.length === 2 ? (
-        <Reveal key={[...picks].sort().join()}>
+        <Reveal key={[...picks].sort().join()} scope={String([...picks].sort().join())}>
           <SeamstressAnswer g={g} s={s} actor={actor} picks={picks as [number, number]} wait={ask.wait} />
         </Reveal>
       ) : (
@@ -2350,7 +2357,7 @@ function SeamstressAnswer({ g, s, actor, picks, wait }: StepProps & { picks: [nu
   const done = useDone(g);
   const choices = useMemo(() => seamstressChoices(s, actor.n, picks), [s, actor.n, picks]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, picks[0] * 17 + picks[1])), [choices, s, picks]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@2353:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const phoneOn = usePhoneOn(actor.n);
   const phone = usePhoneSend(s, [infoTo(actor.n, { title: `${seatsText(picks)}：`, big: [c.value ? '同一阵营' : '不同阵营'] })]);
@@ -2369,7 +2376,7 @@ function BountyStep({ g, s, actor }: StepProps) {
   const ui = useUi();
   const choices = useMemo(() => bountyChoices(s, actor.n, stepRng(s)), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@2372:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel];
   const last = s.bountyKnown[s.bountyKnown.length - 1];
   usePoint(c ? [c.value] : []);
@@ -2409,7 +2416,7 @@ function GeneralStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const choices = useMemo(() => generalChoices(s, actor.n), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@2412:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const word = c.value === 'good' ? '善良占优' : c.value === 'evil' ? '邪恶占优' : '都不占优';
   const phoneOn = usePhoneOn(actor.n);
@@ -2434,13 +2441,13 @@ function GeneralStep({ g, s, actor }: StepProps) {
 /** 哈迪寂亚：选三个人 → 宣布 → 依次问活还是死 */
 function HadikhiaStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [picks, setPicks] = useState<number[]>([]);
+  const [picks, setPicks] = useStepState<number[]>('picks@2437', []);
   const [live, setLive] = useState<(boolean | null)[]>([null, null, null]);
   const ready = picks.length === 3 && live.every((x) => x !== null);
   const pv = ready ? hadikhiaPreview(s, picks, live as boolean[]) : null;
   const bad = malfunction(s, actor.n);
   const setOne = (i: number, v: boolean) => setLive((xs) => xs.map((x, j) => (j === i ? v : x)));
-  const [skip, setSkip] = useState(false);
+  const [skip, setSkip] = useStepState('skip@2443', false);
   const ask = usePhoneAsk(s, actor.n, { count: 3, ordered: true, title: roleName('alhadikhia'), lines: slotLines('alhadikhia', s.style), skip: '今晚不选' }, (ns, a) => {
     setPicks(ns);
     setLive([null, null, null]);
@@ -2483,7 +2490,7 @@ function HadikhiaStep({ g, s, actor }: StepProps) {
         collapse="他按顺序指了"
       />
       {picks.length === 3 && (
-        <Reveal key={picks.join()}>
+        <Reveal key={picks.join()} scope={String(picks.join())}>
           <SayBox title={ask.on ? '对所有人说' : '恶魔闭眼后，对所有人说（大家仍然闭眼）'} lines={[`恶魔选择了 ${seatsText(picks)}。`]} />
           <div className="card stack" style={{ gap: 10 }}>
             <b>{ask.on ? `三个人的手机上会同时问"活还是死"，选完自动填到下面${lifeWait.length ? `（还在等 ${seatsText(lifeWait)}）` : ''}。` : '依次轻拍，问"你选择活还是死？"点头 = 活，摇头 = 死；问完让他闭眼，再叫下一个。'}</b>
@@ -2539,8 +2546,8 @@ function SweetheartStep({ g, s }: { g: Game; s: GameState }) {
   const sw = s.seats.find((x) => x.role === 'sweetheart')!;
   const choices = useMemo(() => sweetheartChoices(s, stepRng(s)), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
-  const [manual, setManual] = useState<number[]>([]);
+  const [sel, setSel] = useStepState(`sel@2542:${choices.map((c) => c.key).join('|')}`, rec);
+  const [manual, setManual] = useStepState<number[]>('manual@2543', []);
   const who = sel >= 0 ? choices[sel]?.value : manual[0];
   return (
     <>
@@ -2568,11 +2575,11 @@ function SweetheartStep({ g, s }: { g: Game; s: GameState }) {
 function BarberStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@2571', []);
   const barber = s.seats.find((x) => x.role === 'barber')!;
   const others = s.seats.filter((x) => x.n !== actor.n && teamOf(x.role) === 'demon').map((x) => x.n);
   const after = (i: number) => seatOf(s, t[1 - i]).role;
-  const [skip, setSkip] = useState(false);
+  const [skip, setSkip] = useStepState('skip@2575', false);
   const ask = usePhoneAsk(
     s, actor.n,
     { count: 2, title: '理发师死了：你可以选两个人交换角色（可以选自己）', lines: slotLines('barber', s.style), disabled: others, skip: '不换' },
@@ -2607,7 +2614,7 @@ function BarberStep({ g, s, actor }: StepProps) {
       <SayBox lines={slotLines('barber', s.style)} title="小声说" />
       <SeatPicker s={s} selected={t} max={2} onChange={setT} disabled={others} label="他指了哪两个人？（不换就直接点下面的按钮）" />
       {t.length === 2 && (
-        <Reveal key={t.join()}>
+        <Reveal key={t.join()} scope={String(t.join())}>
           <DoBox
             title="然后"
             items={[
@@ -2655,7 +2662,7 @@ function PlagueStep({ g, s }: { g: Game; s: GameState }) {
   const pd = s.seats.find((x) => x.role === 'plaguedoctor')!;
   const choices = useMemo(() => plagueChoices(s, stepRng(s)), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@2658:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const { to, baron, marionette } = c.value;
   usePoint(marionette ? [marionette] : []);
@@ -2771,7 +2778,7 @@ function GoonNote({ s, actor, picks, slot }: { s: GameState; actor?: Seat; picks
 }
 
 function SailorStep({ g, s, actor }: StepProps) {
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@2774', []);
   const blocked = s.seats.filter((x) => !x.alive).map((x) => x.n);
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: roleName('sailor'), lines: slotLines('sailor', s.style), disabled: blocked }, setT);
   return (
@@ -2787,7 +2794,7 @@ function SailorStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={blocked} label="他指了谁？" />
       <GoonNote s={s} actor={actor} picks={t} slot="sailor" />
       {t.length ? (
-        <Reveal key={t[0]}>
+        <Reveal key={t[0]} scope={String(t[0])}>
           <SailorAnswer g={g} s={s} actor={actor} target={t[0]} wait={ask.wait} />
         </Reveal>
       ) : (
@@ -2804,7 +2811,7 @@ function SailorAnswer({ g, s, actor, target, wait }: StepProps & { target: numbe
   const done = useDone(g);
   const choices = useMemo(() => sailorDrunkChoices(s, actor.n, target), [s, actor.n, target]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, target)), [choices, s, target]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@2807:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, [target], 'sailor');
   return (
@@ -2824,7 +2831,7 @@ function SailorAnswer({ g, s, actor, target, wait }: StepProps & { target: numbe
 }
 
 function InnkeeperStep({ g, s, actor }: StepProps) {
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@2827', []);
   const ask = usePhoneAsk(s, actor.n, { count: 2, title: roleName('innkeeper'), lines: slotLines('innkeeper', s.style) }, setT);
   return (
     <>
@@ -2839,7 +2846,7 @@ function InnkeeperStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={t} max={2} onChange={setT} label="他指了哪两个人？" />
       <GoonNote s={s} actor={actor} picks={t} slot="innkeeper" />
       {t.length === 2 ? (
-        <Reveal key={[...t].sort().join()}>
+        <Reveal key={[...t].sort().join()} scope={String([...t].sort().join())}>
           <InnkeeperAnswer g={g} s={s} actor={actor} picks={t as [number, number]} wait={ask.wait} />
         </Reveal>
       ) : (
@@ -2856,7 +2863,7 @@ function InnkeeperAnswer({ g, s, actor, picks, wait }: StepProps & { picks: [num
   const done = useDone(g);
   const choices = useMemo(() => innkeeperDrunkChoices(s, picks), [s, picks]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, picks[0] * 7 + picks[1])), [choices, s, picks]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@2859:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   return (
     <>
@@ -2893,8 +2900,8 @@ function RolePick({ s, value, onPick, compact = false }: { s: GameState; value: 
 
 function CourtierStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [use, setUse] = useState<boolean | null>(null);
-  const [role, setRole] = useState<RoleId | null>(null);
+  const [use, setUse] = useStepState<boolean | null>('use@2896', null);
+  const [role, setRole] = useStepState<RoleId | null>('role@2897', null);
   const target = role ? s.seats.find((x) => x.role === role) : undefined;
   const ask = usePhoneAsk(s, actor.n, { count: 0, title: roleName('courtier'), lines: slotLines('courtier', s.style), opts: roleOpts(scriptOf(s).roles), skip: '今晚不用（整局一次）' }, (_, a) => {
     setUse(!a.skip);
@@ -2937,8 +2944,8 @@ function CourtierStep({ g, s, actor }: StepProps) {
 
 function GamblerStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [t, setT] = useState<number[]>([]);
-  const [role, setRole] = useState<RoleId | null>(null);
+  const [t, setT] = useStepState<number[]>('t@2940', []);
+  const [role, setRole] = useStepState<RoleId | null>('role@2941', null);
   const right = t.length && role ? seatOf(s, t[0]).role === role : null;
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'gambler');
   // 没猜中，但目标可以被当作这个角色（间谍当作善良角色；陌客等当作邪恶角色）：说书人可以算他猜对
@@ -2948,7 +2955,7 @@ function GamblerStep({ g, s, actor }: StepProps) {
   const lookWho = right === false && !bad && tx && role
     ? tx.role === 'spy' && !evilR ? '间谍' : look && evilR && (look.as === null || look.as === role) ? look.who : null
     : null;
-  const [asRight, setAsRight] = useState(false);
+  const [asRight, setAsRight] = useStepState('asRight@2951', false);
   // 换了人或角色，回到默认「算猜错」
   const pickKey = `${t[0] ?? ''}-${role ?? ''}`;
   const [lastKey, setLastKey] = useState(pickKey);
@@ -2974,7 +2981,7 @@ function GamblerStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={[actor.n]} label="他指了谁？" collapse="他指了" />
       <GoonNote s={s} actor={actor} picks={t} slot="gambler" />
       {t.length > 0 && (
-        <Reveal key={t[0]}>
+        <Reveal key={t[0]} scope={String(t[0])}>
           <RolePick s={s} value={role} onPick={setRole} compact />
         </Reveal>
       )}
@@ -2985,7 +2992,7 @@ function GamblerStep({ g, s, actor }: StepProps) {
         </div>
       )}
       {right !== null && (
-        <Reveal key={`${t[0]}-${role}`}>
+        <Reveal key={`${t[0]}-${role}`} scope={String(`${t[0]}-${role}`)}>
           <div className={`card${won ? '' : ' card-evil'}`}>
             <p>
               {right
@@ -3011,7 +3018,7 @@ function GrandmotherStep({ g, s, actor }: StepProps) {
   const ui = useUi();
   const choices = useMemo(() => grandmotherChoices(s, actor.n, stepRng(s)), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@3014:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   usePoint(c ? [c.value.seat] : []);
   const phoneOn = usePhoneOn(actor.n);
@@ -3053,7 +3060,7 @@ function GrandmotherStep({ g, s, actor }: StepProps) {
 
 function PukkaStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@3056', []);
   const prev = s.night > 1 ? s.pukkaPoison : null;
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'pukka');
   const pv = prev !== null ? killPreview(s, prev) : null;
@@ -3091,11 +3098,11 @@ function PukkaStep({ g, s, actor }: StepProps) {
 
 function ShabalothStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@3094', []);
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'shabaloth');
   const choices = useMemo(() => shabalothReviveChoices(s), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 3)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@3098:${choices.map((c) => c.key).join('|')}`, rec);
   const revive = choices[sel]?.value ?? null;
   const ask = usePhoneAsk(s, actor.n, { count: 2, title: roleName('shabaloth'), lines: slotLines('shabaloth', s.style) }, setT);
   return (
@@ -3111,7 +3118,7 @@ function ShabalothStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={t} max={2} onChange={setT} label="他要杀哪两个人？" />
       <GoonNote s={s} actor={actor} picks={t} slot="shabaloth" />
       {t.length === 2 && (
-        <Reveal key={[...t].sort().join()}>
+        <Reveal key={[...t].sort().join()} scope={String([...t].sort().join())}>
           <div className={`card${bad ? '' : ' card-evil'}`}>
             {bad ? <p>沙巴洛斯中毒/醉酒：没有人会死。</p> : t.map((n) => <p key={n}>{killPreview(s, n).text}</p>)}
           </div>
@@ -3137,11 +3144,11 @@ function ShabalothStep({ g, s, actor }: StepProps) {
 
 function PoStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@3140', []);
   const need = s.poCharged ? 3 : 1;
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'po');
   const poLines = s.poCharged ? (s.style === 'simple' ? ['请选择三名玩家，他们会死亡。'] : ['珀积蓄了一整晚的力量……选出三个人吧。']) : slotLines('po', s.style);
-  const [skip, setSkip] = useState(false);
+  const [skip, setSkip] = useStepState('skip@3144', false);
   const ask = usePhoneAsk(s, actor.n, { count: need, title: roleName('po'), lines: poLines, skip: s.poCharged ? undefined : '今晚不选（下一晚可以选三个）' }, (ns, a) => {
     setT(ns);
     setSkip(!!a.skip);
@@ -3164,7 +3171,7 @@ function PoStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={t} max={need} onChange={setT} label={s.poCharged ? '他要杀哪三个人？' : '他要杀谁？'} />
       <GoonNote s={s} actor={actor} picks={t} slot="po" />
       {t.length === need && (
-        <Reveal key={[...t].sort().join()}>
+        <Reveal key={[...t].sort().join()} scope={String([...t].sort().join())}>
           <div className={`card${bad ? '' : ' card-evil'}`}>{bad ? <p>珀中毒/醉酒：没有人会死。</p> : t.map((n) => <p key={n}>{killPreview(s, n).text}</p>)}</div>
         </Reveal>
       )}
@@ -3194,8 +3201,8 @@ function PoStep({ g, s, actor }: StepProps) {
 /** 刺客 / 教授：整局一次，先问用不用 */
 function OnceTargetStep({ g, s, actor, slot }: StepProps & { slot: 'assassin' | 'professor' }) {
   const done = useDone(g);
-  const [use, setUse] = useState<boolean | null>(null);
-  const [t, setT] = useState<number[]>([]);
+  const [use, setUse] = useStepState<boolean | null>('use@3197', null);
+  const [t, setT] = useStepState<number[]>('t@3198', []);
   const prof = slot === 'professor';
   const blocked = prof ? s.seats.filter((x) => x.alive).map((x) => x.n) : [];
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: roleName(slot), lines: slotLines(slot, s.style), disabled: blocked, skip: '今晚不用（整局一次）' }, (ns, a) => {
@@ -3249,8 +3256,8 @@ function GossipStep({ g, s }: { g: Game; s: GameState }) {
   const done = useDone(g);
   const choices = useMemo(() => lilKillChoices(s, stepRng(s, 5)), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 6)), [choices, s]);
-  const [sel, setSel] = useState(rec);
-  const [manual, setManual] = useState<number[]>([]);
+  const [sel, setSel] = useStepState(`sel@3252:${choices.map((c) => c.key).join('|')}`, rec);
+  const [manual, setManual] = useStepState<number[]>('manual@3253', []);
   const who = sel >= 0 ? choices[sel]?.value : manual[0];
   const pv = who ? killPreview(s, who) : null;
   return (
@@ -3280,7 +3287,7 @@ function TinkerStep({ g, s }: { g: Game; s: GameState }) {
   const t = s.seats.find((x) => x.role === 'tinker' && x.alive)!;
   const choices = useMemo(() => tinkerChoices(s), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 7)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@3283:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   return (
     <>
@@ -3370,8 +3377,8 @@ function CountStep({
 }: StepProps & { kind: 'clockmaker' | 'mathematician' | 'oracle' | 'juggler'; choices: Choice<number>[]; truths: number[]; strict?: boolean; context?: ReactNode }) {
   const done = useDone(g);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
-  const [mNum, setMNum] = useState<number | null>(null);
+  const [sel, setSel] = useStepState(`sel@3373:${choices.map((c) => c.key).join('|')}`, rec);
+  const [mNum, setMNum] = useStepState<number | null>('mNum@3374', null);
   const lie = mustLie(s, kind);
   const healthy = !malfunction(s, actor.n) && !lie;
   const value = sel >= 0 ? choices[sel]?.value : mNum;
@@ -3494,7 +3501,7 @@ function TownCrierStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const choices = useMemo(() => towncrierChoices(s, actor.n), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@3497:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const yes = s.minionNominatedDay === s.night - 1;
   const set = (v: boolean) => g.commit((st) => (st.minionNominatedDay = v ? st.night - 1 : 0));
@@ -3527,8 +3534,8 @@ function SageStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const choices = useMemo(() => sageChoices(s, actor.n, stepRng(s)), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
-  const [man, setMan] = useState<number[]>([]);
+  const [sel, setSel] = useStepState(`sel@3530:${choices.map((c) => c.key).join('|')}`, rec);
+  const [man, setMan] = useStepState<number[]>('man@3531', []);
   const d = demonSeat(s);
   const healthy = !malfunction(s, actor.n) && !mustLie(s, 'sage');
   const picks: [number, number] | null = sel >= 0 ? (choices[sel]?.value ?? null) : man.length === 2 ? [Math.min(...man), Math.max(...man)] : null;
@@ -3577,7 +3584,7 @@ function SageStep({ g, s, actor }: StepProps) {
 function SnakeStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@3580', []);
   const x = t.length ? seatOf(s, t[0]) : null;
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'snakecharmer');
   const isDemon = !!x && teamOf(x.role) === 'demon';
@@ -3599,7 +3606,7 @@ function SnakeStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={dead} label="他指了谁？" />
       <GoonNote s={s} actor={actor} picks={t} slot="snakecharmer" />
       {x && (
-        <Reveal key={x.n}>
+        <Reveal key={x.n} scope={String(x.n)}>
           <div className={`card${hit ? ' card-evil' : ''}`}>
             <p>
               {hit
@@ -3645,8 +3652,8 @@ function SnakeStep({ g, s, actor }: StepProps) {
 
 function PhilosopherStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [use, setUse] = useState<boolean | null>(null);
-  const [role, setRole] = useState<RoleId | null>(null);
+  const [use, setUse] = useStepState<boolean | null>('use@3648', null);
+  const [role, setRole] = useStepState<RoleId | null>('role@3649', null);
   const goods = goodRolesOf(s, ['philosopher']);
   const holder = role ? s.seats.find((x) => x.role === role && x.n !== actor.n) : undefined;
   const now = !!role && s.night > 1 && firstNightOnly(role);
@@ -3668,7 +3675,7 @@ function PhilosopherStep({ g, s, actor }: StepProps) {
       <TwoChoice value={use} onChange={setUse} yes="他要用" no="他不用（摇头）" />
       {use && <RoleGrid roles={goods} value={role} onPick={setRole} />}
       {use && role && (
-        <Reveal key={role}>
+        <Reveal key={role} scope={String(role)}>
           <div className="card">
             <p>
               {bad
@@ -3744,8 +3751,8 @@ function EvilTwinStep({ g, s, actor }: StepProps) {
 function CerenovusStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
-  const [role, setRole] = useState<RoleId | null>(null);
+  const [t, setT] = useStepState<number[]>('t@3747', []);
+  const [role, setRole] = useStepState<RoleId | null>('role@3748', null);
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'cerenovus');
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: '洗脑师：选一名玩家，再选一个善良角色', lines: slotLines('cerenovus', s.style), opts: roleOpts(goodRolesOf(s)) }, (ns, a) => {
     setT(ns);
@@ -3767,13 +3774,13 @@ function CerenovusStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={t} max={1} onChange={setT} label="他指了谁？" collapse="他指了" />
       <GoonNote s={s} actor={actor} picks={t} slot="cerenovus" />
       {t.length > 0 && (
-        <Reveal key={t[0]}>
+        <Reveal key={t[0]} scope={String(t[0])}>
           <div className="dim">他指了哪个角色？</div>
           <RoleGrid roles={goodRolesOf(s)} value={role} onPick={setRole} />
         </Reveal>
       )}
       {t.length > 0 && role && (
-        <Reveal key={`${t[0]}-${role}`}>
+        <Reveal key={`${t[0]}-${role}`} scope={String(`${t[0]}-${role}`)}>
           {viaPhone ? (
             <DoBox items={[sendTo([t[0]], `他手机上会显示：洗脑师选中了你，明天要疯狂地证明自己是【${roleName(role)}】。`)]} />
           ) : (
@@ -3803,15 +3810,15 @@ function CerenovusStep({ g, s, actor }: StepProps) {
 function PithagStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
-  const [role, setRole] = useState<RoleId | null>(null);
+  const [t, setT] = useStepState<number[]>('t@3806', []);
+  const [role, setRole] = useStepState<RoleId | null>('role@3807', null);
   const x = t.length ? seatOf(s, t[0]) : null;
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'pithag');
   const block = x && role ? pithagBlock(s, x.n, role) : null;
   const makesDemon = !!x && !!role && !bad && !block && teamOf(role) === 'demon';
   const choices = useMemo(() => (makesDemon && x ? pithagNightChoices(s, x.n) : []), [s, makesDemon, x]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 3)), [choices, s]);
-  const [sel, setSel] = useState<number | null>(null);
+  const [sel, setSel] = useStepState<number | null>('sel@3814', null);
   const night = choices[sel ?? rec]?.value;
   const old = demonSeat(s);
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: '麻脸巫婆：选一名玩家，再选一个角色', lines: slotLines('pithag', s.style), opts: roleOpts(scriptOf(s).roles) }, (ns, a) => {
@@ -3835,13 +3842,13 @@ function PithagStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={t} max={1} onChange={(v) => { setT(v); setSel(null); }} label="他指了谁？" collapse="他指了" />
       <GoonNote s={s} actor={actor} picks={t} slot="pithag" />
       {x && (
-        <Reveal key={x.n}>
+        <Reveal key={x.n} scope={String(x.n)}>
           <div className="dim">他指了哪个角色？（灰的是已经在场的，或网页暂不支持的）</div>
           <RoleGrid roles={scriptOf(s).roles} value={role} onPick={(r) => { setRole(r); setSel(null); }} why={(r) => pithagBlock(s, x.n, r)} />
         </Reveal>
       )}
       {x && role && (
-        <Reveal key={`${x.n}-${role}`}>
+        <Reveal key={`${x.n}-${role}`} scope={String(`${x.n}-${role}`)}>
           <div className={`card${makesDemon ? ' card-evil' : ''}`}>
             <p>
               {bad
@@ -3885,7 +3892,7 @@ function PithagStep({ g, s, actor }: StepProps) {
 function SvDemonStep({ g, s, actor, slot }: StepProps & { slot: 'fanggu' | 'nodashii' | 'vigormortis' | 'lleech' | 'lordoftyphon' | 'kazali' }) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@3888', []);
   const target = t.length ? seatOf(s, t[0]) : null;
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, slot);
   const pv = target ? demonKillPreview(s, target.n) : null;
@@ -3893,7 +3900,7 @@ function SvDemonStep({ g, s, actor, slot }: StepProps & { slot: 'fanggu' | 'noda
   const vigorMinion = slot === 'vigormortis' && !!target && !bad && !!pv?.dies && teamOf(target.role) === 'minion';
   const poisonChoices = useMemo(() => (vigorMinion && target ? vigorPoisonChoices(s, target.n) : []), [s, vigorMinion, target]);
   const pRec = useMemo(() => recommend(poisonChoices, balance(s).score, stepRng(s, 4)), [poisonChoices, s]);
-  const [pSel, setPSel] = useState<number | null>(null);
+  const [pSel, setPSel] = useStepState<number | null>('pSel@3896', null);
   const poison = poisonChoices[pSel ?? pRec]?.value ?? null;
   const nd = slot === 'nodashii' ? townsfolkNeighbors(s, actor.n) : [];
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: roleName(slot), lines: slotLines(slot, s.style) }, (v) => {
@@ -3918,7 +3925,7 @@ function SvDemonStep({ g, s, actor, slot }: StepProps & { slot: 'fanggu' | 'noda
       <SeatPicker s={s} selected={t} max={1} onChange={(v) => { setT(v); setPSel(null); }} label="他要杀谁？" />
       <GoonNote s={s} actor={actor} picks={t} slot={slot} />
       {target && pv && (
-        <Reveal key={target.n}>
+        <Reveal key={target.n} scope={String(target.n)}>
           <div className={`card${(pv.dies && !bad) || jump ? ' card-evil' : ''}`}>
             <p>
               {bad
@@ -3992,8 +3999,8 @@ function SeatsInfoStep({ g, s, actor, kind }: StepProps & { kind: SeatsKind }) {
             : choirboyChoices(s, actor.n, rng);
   }, [s, actor.n, kind]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
-  const [man, setMan] = useState<number[]>([]);
+  const [sel, setSel] = useStepState(`sel@3995:${choices.map((c) => c.key).join('|')}`, rec);
+  const [man, setMan] = useStepState<number[]>('man@3996', []);
   const need = SEATS_COUNT[kind];
   const lie = mustLie(s, kind);
   const healthy = !malfunction(s, actor.n) && !lie;
@@ -4036,7 +4043,7 @@ function ShugenjaStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const choices = useMemo(() => shugenjaChoices(s, actor.n), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@4039:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const { cw, ccw } = shugenjaSteps(s, actor.n);
   const order = circleOrder(s);
@@ -4103,7 +4110,7 @@ function KingStep({ g, s, actor }: StepProps) {
   const ui = useUi();
   const choices = useMemo(() => kingChoices(s, actor.n, stepRng(s)), [s, actor.n]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@4106:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const dead = s.seats.filter((x) => !x.alive).length;
   const phoneOn = usePhoneOn(actor.n);
@@ -4131,8 +4138,8 @@ function KingStep({ g, s, actor }: StepProps) {
 function NightwatchStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [use, setUse] = useState<boolean | null>(null);
-  const [t, setT] = useState<number[]>([]);
+  const [use, setUse] = useStepState<boolean | null>('use@4134', null);
+  const [t, setT] = useStepState<number[]>('t@4135', []);
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'nightwatchman');
   const lie = mustLie(s, 'nightwatchman');
   // 涡流在场：被选的人得到的是假信息（指向别人）
@@ -4157,7 +4164,7 @@ function NightwatchStep({ g, s, actor }: StepProps) {
       <TwoChoice value={use} onChange={setUse} yes="他要用" no="他不用（摇头）" />
       {use && <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={[actor.n]} label="他指了谁？" />}
       {use && t.length > 0 && (
-        <Reveal key={t[0]}>
+        <Reveal key={t[0]} scope={String(t[0])}>
           {bad ? (
             <div className="card">
               <p>守夜人中毒/醉酒：{seatName(t[0])} 不会被叫醒（能力用掉了）。</p>
@@ -4192,7 +4199,7 @@ function FarmerStep({ g, s, actor }: StepProps) {
   const ui = useUi();
   const choices = useMemo(() => farmerChoices(s, stepRng(s)), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@4195:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   usePoint(c ? [c.value] : []);
   const phone = usePhoneSend(s, c ? [becomes(c.value, 'farmer', false)] : []);
@@ -4254,14 +4261,14 @@ function PoppyStep({ g, s }: { g: Game; s: GameState }) {
 function HuntsmanStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [use, setUse] = useState<boolean | null>(null);
-  const [t, setT] = useState<number[]>([]);
+  const [use, setUse] = useStepState<boolean | null>('use@4257', null);
+  const [t, setT] = useStepState<number[]>('t@4258', []);
   const x = t.length ? seatOf(s, t[0]) : null;
   const bad = malfunction(s, actor.n) || !!goonTriggered(s, actor, t, 'huntsman');
   const hit = !!x && !bad && x.role === 'damsel';
   const choices = useMemo(() => (hit ? huntsmanBecomeChoices(s, stepRng(s)) : []), [s, hit]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState<number | null>(null);
+  const [sel, setSel] = useStepState<number | null>('sel@4264', null);
   const become = choices[sel ?? rec]?.value;
   const dead = s.seats.filter((y) => !y.alive).map((y) => y.n);
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: roleName('huntsman'), lines: slotLines('huntsman', s.style), disabled: [actor.n, ...dead], skip: '今晚不用（整局一次）' }, (ns, a) => {
@@ -4284,7 +4291,7 @@ function HuntsmanStep({ g, s, actor }: StepProps) {
       <TwoChoice value={use} onChange={setUse} yes="他要用" no="他不用（摇头）" />
       {use && <SeatPicker s={s} selected={t} max={1} onChange={(v) => { setT(v); setSel(null); }} disabled={[actor.n, ...dead]} label="他指了谁？" />}
       {use && x && (
-        <Reveal key={x.n}>
+        <Reveal key={x.n} scope={String(x.n)}>
           <div className={`card${hit ? ' card-warn' : ''}`}>
             <p>{hit ? `${seatName(x.n)} 是落难少女：她变成一个不在场的镇民。` : bad && x.role === 'damsel' ? '他选中了落难少女，但巡山人中毒/醉酒：什么都不会发生。' : `${seatName(x.n)} 不是落难少女：什么都不会发生。`}</p>
           </div>
@@ -4357,7 +4364,7 @@ function HatterStep({ g, s }: { g: Game; s: GameState }) {
   const done = useDone(g);
   const ui = useUi();
   const evil = s.seats.filter((x) => x.alive && isEvil(x) && (teamOf(x.role) === 'minion' || teamOf(x.role) === 'demon'));
-  const [ch, setCh] = useState<Record<number, RoleId | null>>({});
+  const [ch, setCh] = useStepState<Record<number, RoleId | null>>('ch@4360', {});
   const taken = (r: RoleId, n: number) => s.seats.some((x) => x.role === r && x.n !== n && ch[x.n] === undefined) || Object.entries(ch).some(([k, v]) => v === r && +k !== n);
   const changes = Object.entries(ch).filter(([, v]) => v).map(([k, v]) => ({ seat: +k, role: v as RoleId }));
   // 手机上：每个邪恶玩家自己选换不换（每人一个小组件，各自问各自的）
@@ -4474,8 +4481,8 @@ function BoffinStep({ g, s, actor }: StepProps) {
 
 function WizardStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [use, setUse] = useState<boolean | null>(null);
-  const [text, setText] = useState('');
+  const [use, setUse] = useStepState<boolean | null>('use@4477', null);
+  const [text, setText] = useStepState('text@4478', '');
   const ask = usePhoneAsk(s, actor.n, { count: 0, title: roleName('wizard'), lines: slotLines('wizard', s.style), text: '写下你的愿望', skip: '今晚不许愿（整局一次）' }, (_, a) => {
     setUse(!a.skip);
     setText(a.text ?? '');
@@ -4518,7 +4525,7 @@ function WizardStep({ g, s, actor }: StepProps) {
 
 function OrganStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [yes, setYes] = useState<boolean | null>(null);
+  const [yes, setYes] = useStepState<boolean | null>('yes@4521', null);
   const ask = usePhoneAsk(s, actor.n, { count: 0, title: '今晚要不要醉酒？', lines: slotLines('organgrinder', s.style), opts: [{ id: 'yes', label: '醉酒' }, { id: 'no', label: '清醒' }] }, (_, a) =>
     setYes(a.opts?.[0] === 'yes'),
   );
@@ -4602,8 +4609,8 @@ function MezeStep({ g, s, actor }: StepProps) {
 
 function OjoStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [role, setRole] = useState<RoleId | null>(null);
-  const [pick, setPick] = useState<number[]>([]);
+  const [role, setRole] = useStepState<RoleId | null>('role@4605', null);
+  const [pick, setPick] = useStepState<number[]>('pick@4606', []);
   const bad = malfunction(s, actor.n);
   const holder = role ? s.seats.find((x) => x.role === role && x.alive) : undefined;
   const target = holder ? holder.n : pick[0] ?? null;
@@ -4624,7 +4631,7 @@ function OjoStep({ g, s, actor }: StepProps) {
       )}
       <RoleGrid roles={scriptOf(s).roles} value={role} onPick={(r) => { setRole(r); setPick([]); }} />
       {role && (
-        <Reveal key={role}>
+        <Reveal key={role} scope={String(role)}>
           {holder ? (
             <p className="muted">【{roleName(role)}】是 {seatName(holder.n)}。</p>
           ) : (
@@ -4650,7 +4657,7 @@ function OjoStep({ g, s, actor }: StepProps) {
 /** 痢蛭第一晚（或刚变成痢蛭的那晚）：选宿主 */
 function LleechHostStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@4653', []);
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: '痢蛭：选你的宿主', lines: ['请选择一名玩家。'], disabled: s.seats.filter((x) => !x.alive).map((x) => x.n) }, setT);
   return (
     <>
@@ -4675,8 +4682,8 @@ function KazaliStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
   const need = DISTRIBUTION[s.count]?.[2] ?? 1;
-  const [picks, setPicks] = useState<{ seat: number; role: RoleId }[]>([]);
-  const [seat, setSeat] = useState<number[]>([]);
+  const [picks, setPicks] = useStepState<{ seat: number; role: RoleId }[]>('picks@4678', []);
+  const [seat, setSeat] = useStepState<number[]>('seat@4679', []);
   const minions = scriptOf(s).roles.filter((r) => teamOf(r) === 'minion' && !picks.some((p) => p.role === r));
   // 手机上：按顺序选 need 个人、再按同样顺序选 need 个爪牙角色
   const ask = usePhoneAsk(
@@ -4750,7 +4757,7 @@ function YaggaStep({ g, s }: { g: Game; s: GameState }) {
   const done = useDone(g);
   const ui = useUi();
   const d = demonSeat(s)!;
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@4753', []);
   const phrase = usePhoneSend(s, s.night === 1 ? [infoTo(d.n, { title: '你的秘密短语', big: [s.yaggaPhrase] }, slotLines('yaggababble', s.style))] : []);
   if (s.night === 1 && phrase.on)
     return (
@@ -4830,7 +4837,7 @@ function RiotNightStep({ g, s }: { g: Game; s: GameState }) {
 /* ---------------- 实验性角色：其他 ---------------- */
 
 function ViStep({ g, s, actor }: StepProps) {
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@4833', []);
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: roleName('villageidiot'), lines: slotLines('villageidiot', s.style), disabled: [actor.n] }, setT);
   return (
     <>
@@ -4845,7 +4852,7 @@ function ViStep({ g, s, actor }: StepProps) {
       {s.viDrunk === actor.n && <p className="dim">这是整局醉酒的那个村夫：可以给假的。</p>}
       <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={[actor.n]} label="他指了谁？" />
       {t.length ? (
-        <Reveal key={t[0]}>
+        <Reveal key={t[0]} scope={String(t[0])}>
           <ViAnswer g={g} s={s} actor={actor} target={t[0]} wait={ask.wait} />
         </Reveal>
       ) : (
@@ -4859,7 +4866,7 @@ function ViAnswer({ g, s, actor, target, wait }: StepProps & { target: number; w
   const done = useDone(g);
   const choices = useMemo(() => viChoices(s, actor.n, target), [s, actor.n, target]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, target)), [choices, s, target]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@4862:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   const phoneOn = usePhoneOn(actor.n);
   const phone = usePhoneSend(s, [infoTo(actor.n, { title: `${seatName(target)} 是`, big: [c.value ? '邪恶的' : '善良的'] })]);
@@ -4876,9 +4883,9 @@ function ViAnswer({ g, s, actor, target, wait }: StepProps & { target: number; w
 function EngineerStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [use, setUse] = useState<boolean | null>(null);
-  const [mode, setMode] = useState<'demon' | 'minion' | null>(null);
-  const [demon, setDemon] = useState<RoleId | null>(null);
+  const [use, setUse] = useStepState<boolean | null>('use@4879', null);
+  const [mode, setMode] = useStepState<'demon' | 'minion' | null>('mode@4880', null);
+  const [demon, setDemon] = useStepState<RoleId | null>('demon@4881', null);
   const evilMinions = s.seats.filter((x) => x.alive && teamOf(x.role) === 'minion');
   const [mins, setMins] = useState<RoleId[]>([]);
   const d = demonSeat(s);
@@ -4946,7 +4953,7 @@ function EngineerStep({ g, s, actor }: StepProps) {
         </>
       )}
       {use && mode === 'demon' && demon && d && (
-        <Reveal key={demon}>
+        <Reveal key={demon} scope={String(demon)}>
           {d.role === demon ? (
             <div className="card"><p>【{roleName(demon)}】已经在场：什么都不变（能力用掉了）。</p></div>
           ) : (
@@ -4989,7 +4996,7 @@ function CultStep({ g, s, actor }: StepProps) {
   const nb = aliveNeighbors(s, actor.n).map((n) => seatOf(s, n));
   const evilN = nb.filter((x) => isEvil(x)).length;
   const forced = evilN === nb.length ? true : evilN === 0 ? false : null;
-  const [pick, setPick] = useState<boolean | null>(forced);
+  const [pick, setPick] = useStepState<boolean | null>('pick@4992', forced);
   const now = isEvil(actor);
   const next = pick ?? now;
   const bad = malfunction(s, actor.n);
@@ -5026,8 +5033,8 @@ function CultStep({ g, s, actor }: StepProps) {
 function SummonerStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
-  const [role, setRole] = useState<RoleId | null>(null);
+  const [t, setT] = useStepState<number[]>('t@5029', []);
+  const [role, setRole] = useStepState<RoleId | null>('role@5030', null);
   const first = s.night === 1;
   const bluffs = usePhoneSend(s, first ? [infoTo(actor.n, { title: '这三个角色不在场，你可以伪装成他们', big: s.bluffs.map(roleName) })] : []);
   const demons = scriptOf(s).roles.filter((r) => teamOf(r) === 'demon');
@@ -5080,7 +5087,7 @@ function SummonerStep({ g, s, actor }: StepProps) {
       <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={s.seats.filter((x) => !x.alive).map((x) => x.n)} label="他指了谁？" collapse="他指了" />
       {t.length > 0 && <RoleGrid roles={scriptOf(s).roles.filter((r) => teamOf(r) === 'demon')} value={role} onPick={setRole} />}
       {t.length > 0 && role && (
-        <Reveal key={`${t[0]}-${role}`}>
+        <Reveal key={`${t[0]}-${role}`} scope={String(`${t[0]}-${role}`)}>
           {jinxesIn(['summoner', role]).filter((j) => !j.handled).map((j) => (
             <div key={j.b} className="card card-warn"><p><b>相克（网页没做，要你自己处理）</b>：{j.text}</p></div>
           ))}
@@ -5154,7 +5161,7 @@ function LegionStep({ g, s }: { g: Game; s: GameState }) {
   const done = useDone(g);
   const choices = useMemo(() => legionChoices(s, stepRng(s)), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
-  const [sel, setSel] = useState(rec);
+  const [sel, setSel] = useStepState(`sel@5157:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel] ?? choices[0];
   usePoint(c?.value ? [c.value] : []);
   return (
@@ -5178,7 +5185,7 @@ function ApprenticeStep({ g, s, actor }: StepProps) {
   const ui = useUi();
   const evil = isEvil(actor);
   const pool = scriptOf(s).roles.filter((r) => teamOf(r) === (evil ? 'minion' : 'townsfolk'));
-  const [role, setRole] = useState<RoleId | null>(null);
+  const [role, setRole] = useStepState<RoleId | null>('role@5181', null);
   const now = !!role && s.night > 1 && firstNightOnly(role);
   const phoneOn = usePhoneOn(actor.n);
   const phone = usePhoneSend(s, role ? [infoTo(actor.n, roleCard(role, '你获得这个角色的能力（你还是学徒）', true))] : []);
@@ -5200,8 +5207,8 @@ function ApprenticeStep({ g, s, actor }: StepProps) {
 function BaristaStep({ g, s }: { g: Game; s: GameState }) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
-  const [twice, setTwice] = useState<boolean | null>(null);
+  const [t, setT] = useStepState<number[]>('t@5203', []);
+  const [twice, setTwice] = useStepState<boolean | null>('twice@5204', null);
   const card = { title: '这个角色选中了你', big: ['咖啡师'], note: twice ? '你的能力今晚到明天黄昏生效两次。' : '你今晚到明天黄昏清醒健康，信息都是真的。' };
   const phone = usePhoneSend(s, t.length && twice !== null ? [infoTo(t[0], card)] : []);
   return (
@@ -5210,7 +5217,7 @@ function BaristaStep({ g, s }: { g: Game; s: GameState }) {
       <SeatPicker s={s} selected={t} max={1} onChange={setT} label="选谁？" collapse="选了" />
       <TwoChoice value={twice} onChange={setTwice} yes="能力生效两次" no="清醒健康" />
       {t.length > 0 && twice !== null && (
-        <Reveal key={`${t[0]}-${twice}`}>
+        <Reveal key={`${t[0]}-${twice}`} scope={String(`${t[0]}-${twice}`)}>
           <DoBox items={phone.on ? [sendTo([t[0]], `他手机上会显示"咖啡师选中了你：${twice ? '能力生效两次' : '清醒健康'}"。`)] : [wake(t[0]), <>点「给他看」：咖啡师选中了你；再比 <b>{twice ? '2' : '1'}</b> 根手指。</>, sleep]} />
           {twice && <p className="dim">他今晚和明天白天能力生效两次：网页只记一次，第二次你照着同一步再做一遍（夜里先让他闭眼再叫醒）。</p>}
         </Reveal>
@@ -5226,9 +5233,9 @@ function BaristaStep({ g, s }: { g: Game; s: GameState }) {
 function HarlotStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
   const ui = useUi();
-  const [t, setT] = useState<number[]>([]);
+  const [t, setT] = useStepState<number[]>('t@5229', []);
   const [agreed, setAgreed] = useState<boolean | null>(null);
-  const [killBoth, setKillBoth] = useState<boolean | null>(null);
+  const [killBoth, setKillBoth] = useStepState<boolean | null>('killBoth@5231', null);
   const x = t.length ? seatOf(s, t[0]) : null;
   const blocked = [actor.n, ...s.seats.filter((y) => !y.alive).map((y) => y.n)];
   const ask = usePhoneAsk(s, actor.n, { count: 1, title: roleName('harlot'), lines: slotLines('harlot', s.style), disabled: blocked }, setT);
@@ -5245,7 +5252,7 @@ function HarlotStep({ g, s, actor }: StepProps) {
       {ask.on ? ask.view : <DoBox items={[wake(actor.n), '让他指一名活着的玩家，你在下面点出来。', sleep]} />}
       <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={blocked} label="他指了谁？" collapse="他指了" />
       {x && (
-        <Reveal key={x.n}>
+        <Reveal key={x.n} scope={String(x.n)}>
           {consent.on ? consent.view : <DoBox items={[wake(x.n), '给他看"流莺选中了你"，问他愿不愿意让流莺知道他的角色（点头/摇头）。', sleep]} />}
           <TwoChoice value={agreed} onChange={setAgreed} yes="他点头同意" no="他摇头" />
           {agreed && (
@@ -5273,8 +5280,8 @@ function HarlotStep({ g, s, actor }: StepProps) {
 
 function BoneStep({ g, s, actor }: StepProps) {
   const done = useDone(g);
-  const [use, setUse] = useState<boolean | null>(null);
-  const [t, setT] = useState<number[]>([]);
+  const [use, setUse] = useStepState<boolean | null>('use@5276', null);
+  const [t, setT] = useStepState<number[]>('t@5277', []);
   const dead = s.seats.filter((x) => !x.alive && !x.traveller).map((x) => x.n);
   const ask = usePhoneAsk(
     s, actor.n,
@@ -5301,8 +5308,8 @@ function CackleStep({ g, s }: { g: Game; s: GameState }) {
   const done = useDone(g);
   const ui = useUi();
   const safe = s.cackleSafe?.day === s.night - 1 ? s.cackleSafe.seat : null;
-  const [t, setT] = useState<number[]>([]);
-  const [role, setRole] = useState<RoleId | null>(null);
+  const [t, setT] = useStepState<number[]>('t@5304', []);
+  const [role, setRole] = useStepState<RoleId | null>('role@5305', null);
   const x = t.length ? seatOf(s, t[0]) : null;
   const phone = usePhoneSend(s, x && role ? [becomes(x.n, role, isEvil(x))] : []);
   return (
@@ -5311,7 +5318,7 @@ function CackleStep({ g, s }: { g: Game; s: GameState }) {
       <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={safe ? [safe] : []} label="你换谁？" collapse="换" />
       {x && <RoleGrid roles={scriptOf(s).roles} value={role} onPick={setRole} />}
       {x && role && (
-        <Reveal key={`${x.n}-${role}`}>
+        <Reveal key={`${x.n}-${role}`} scope={String(`${x.n}-${role}`)}>
           <DoBox items={phone.on ? [sendTo([x.n], `他手机上会显示"你现在是${roleName(role)}"（阵营不变）。`)] : [wake(x.n), <>点「给他看」：你现在是<b>【{roleName(role)}】</b>（阵营不变）。</>, sleep]} />
           {firstNightOnly(role) && <p className="dim">这是第一晚就有的信息：网页不会自动补，你当场按这个角色给他信息。</p>}
         </Reveal>
@@ -5343,20 +5350,20 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
   const done = useDone(g);
   const ui = useUi();
   const bad = malfunction(s, actor.n);
-  const [skip, setSkip] = useState(false);
+  const [skip, setSkip] = useStepState('skip@5346', false);
   // 整局一次的能力：今晚用不用（null = 还没问）
-  const [useAns, setUseAns] = useState<boolean | null>(null);
-  const [picks, setPicks] = useState<number[]>([]);
-  const [opt, setOpt] = useState<string | null>(null);
+  const [useAns, setUseAns] = useStepState<boolean | null>('useAns@5348', null);
+  const [picks, setPicks] = useStepState<number[]>('picks@5349', []);
+  const [opt, setOpt] = useStepState<string | null>('opt@5350', null);
   const [open, setOpen] = useState<boolean | null>(null);
   // 代号X：每个人被点了几次
-  const [counts, setCounts] = useState<Record<number, number>>({});
+  const [counts, setCounts] = useStepState<Record<number, number>>('counts@5353', {});
   // 血腥玛丽：白天有人提到她吗、谁、开不开门
   const [extraOn, setExtraOn] = useState<boolean | null>(null);
-  const [extraPick, setExtraPick] = useState<number[]>([]);
+  const [extraPick, setExtraPick] = useStepState<number[]>('extraPick@5356', []);
   const [extraOpen, setExtraOpen] = useState<boolean | null>(null);
   // 煞星这类"最多一个"：选了第几个（null = 用网页推荐，-1 = 都不）
-  const [oneSel, setOneSel] = useState<number | null>(null);
+  const [oneSel, setOneSel] = useStepState<number | null>('oneSel@5359', null);
   const pickSpec = spec.pick?.(s, actor) ?? null;
   const opts = spec.opts?.(s, actor) ?? null;
   const give = spec.give?.(s) ?? [];
@@ -5371,12 +5378,12 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sug = useMemo(() => spec.suggest?.(ctx, stepRng(s, 41)) ?? {}, [picks.join(), opt, openVal, s]);
   // 说书人改过的信息（null = 用网页的建议）
-  const [gSeats, setGSeats] = useState<number[] | null>(null);
-  const [gRoles, setGRoles] = useState<RoleId[] | null>(null);
-  const [gNum, setGNum] = useState<number | null>(null);
-  const [gYes, setGYes] = useState<boolean | null>(null);
-  const [gText, setGText] = useState('');
-  const [gDir, setGDir] = useState<'left' | 'right' | null>(null);
+  const [gSeats, setGSeats] = useStepState<number[] | null>('gSeats@5374', null);
+  const [gRoles, setGRoles] = useStepState<RoleId[] | null>('gRoles@5375', null);
+  const [gNum, setGNum] = useStepState<number | null>('gNum@5376', null);
+  const [gYes, setGYes] = useStepState<boolean | null>('gYes@5377', null);
+  const [gText, setGText] = useStepState('gText@5378', '');
+  const [gDir, setGDir] = useStepState<'left' | 'right' | null>('gDir@5379', null);
   const [fxSet, setFxSet] = useState<Record<string, boolean>>({});
   const seats = gSeats ?? sug.seats ?? [];
   const roles = gRoles ?? sug.roles ?? [];
@@ -5568,7 +5575,7 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
         />
       )}
       {!skip && knock && picks.length > 0 && (
-        <Reveal key={picks.join()}>
+        <Reveal key={picks.join()} scope={String(picks.join())}>
           <KnockBlock seat={picks[0]} prior={knocked} open={open} onOpen={setOpen} />
         </Reveal>
       )}
@@ -5590,7 +5597,7 @@ function HbStep({ g, s, actor, slot }: StepProps & { slot: HbId }) {
           />
           {extraOn && <SeatPicker table={false} s={s} selected={extraPick} max={1} onChange={(v) => { setExtraPick(v); setExtraOpen(null); }} disabled={[actor.n, ...dead]} label={spec.extraKnock[3]} />}
           {extraSeat && (
-            <Reveal key={extraSeat}>
+            <Reveal key={extraSeat} scope={String(extraSeat)}>
               <KnockBlock seat={extraSeat} prior={extraKnocked} open={extraOpen} onOpen={setExtraOpen} />
             </Reveal>
           )}

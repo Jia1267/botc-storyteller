@@ -101,7 +101,12 @@ export default function App() {
 
   // 说书人改了已经发到玩家手机上的信息：复盘里写清楚他先看到什么、后来改成什么
   // 记成注记（fix）：不算游戏里发生的事，不改变推荐的随机种子
-  const cardText = (b: MsgBody) => [b.card.title, (b.card.big ?? []).join('、')].filter(Boolean).join('：');
+  // 只有数字的大字（例如"0"、厨师的数字）：有标题就只写标题（"场上没有外来者"），没标题写"数字 N"
+  const cardText = (b: MsgBody) => {
+    const big = (b.card.big ?? []).join('、');
+    if (/^\d+$/.test(big)) return b.card.title ?? `数字 ${big}`;
+    return [b.card.title, big].filter(Boolean).join('：');
+  };
   const onCorrect = (n: number, before: MsgBody, after: MsgBody) =>
     g.tweak((st) =>
       st.log.push({ night: st.night, phase: st.phase === 'day' ? 'day' : 'night', fix: true, text: `说书人改了发给 ${seatName(n)} 的信息：先发的是「${cardText(before)}」，后来改成「${cardText(after)}」（手机上标了"以这条为准"）` }),

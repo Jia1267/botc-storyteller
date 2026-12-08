@@ -75,6 +75,9 @@ const notStrong = (xs: Seat[]) => {
   return xs.filter((x) => ROLES[x.role].weight === min);
 };
 
+/** 两种给法算出来是同一条信息（同样的角色、同样两个人）：只留第一种，免得同一条挂两个标签 */
+const uniqInfo = <T,>(xs: Choice<T>[]) => xs.filter((c, i) => xs.findIndex((d) => d.label === c.label) === i);
+
 export function pairChoices(s: GameState, kind: PairKind, actorN: number, rng: Rng): Choice<PairInfo>[] {
   const team = KIND_TEAM[kind];
   const healthy = !malfunction(s, actorN) && !mustLie(s, kind);
@@ -151,7 +154,7 @@ export function pairChoices(s: GameState, kind: PairKind, actorN: number, rng: R
       if (two.length === 2)
         out.push(mk('none', { role: fakeRole(team), seats: sorted(two[0].n, two[1].n) }, 0, `场上没有${TEAM_NAME[team]}可以给：只能编一个（无神论者局里你本来就可以这样做）。`, 'false', true));
     }
-    return out;
+    return uniqInfo(out);
   }
 
   // 中毒 / 酒鬼：什么都可以给
@@ -184,7 +187,7 @@ export function pairChoices(s: GameState, kind: PairKind, actorN: number, rng: R
     const e = pickOr(evilOf(rest), rng);
     if (e && g) out.push(mk('frameEvil', { role: fakeRole(team), seats: sorted(e.n, g.n) }, -2, `让邪恶玩家 ${seatName(e.n)} 看起来像${kind === 'washerwoman' ? '镇民' : '外来者'}，大帮邪恶。`, 'false'));
   }
-  return vortoxOnly(s, kind, out);
+  return vortoxOnly(s, kind, uniqInfo(out));
 }
 
 /* ---------------- 厨师 / 共情者（数字） ---------------- */

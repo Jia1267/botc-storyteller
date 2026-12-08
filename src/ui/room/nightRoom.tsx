@@ -243,8 +243,64 @@ function ResendButton({ className, onResend }: { className: string; onResend: ()
 /** 这一步发到手机上的状态（由 usePhoneSend 交上来）：哪些人已经发了、哪些发了以后又改了 */
 type PhonePub = { sent: number[]; changed: number[]; unready?: boolean };
 /** 现在是第几夜第几步，以及这一步的发送状态（"你要做"和底部按钮看的是同一份） */
-export const StepCtx = createContext<{ night: number; step: number; phone: PhonePub | null; setPhone: (id: string, p: PhonePub | null) => void } | null>(null);
-export function StepProvider({ night, step, children }: { night: number; step: number; children: ReactNode }) {
+export const StepCtx = createContext<{ night: number; step: number; key: string; phone: PhonePub | null; setPhone: (id: string, p: PhonePub | null) => void } | null>(null);
+
+/*
+ * 这一步里说书人选了什么（选哪种给法、手动填的数字、点了谁）记在本机：
+ * 刷新页面、撤销后回到这一步，看到的还是他自己选的那条，不会退回推荐——
+ * 不然手机上已经发出去的那条和页面上的对不上，网页会以为他"改了给法"，让他把没打算给的信息发出去。
+ */
+const STEP_KEY = 'botc-step:';
+const STEP_GAME = 'botc-step-game';
+/** 换了一局：上一局记的全部清掉 */
+function keepGame(game: string) {
+  try {
+    if (localStorage.getItem(STEP_GAME) === game) return;
+    for (const k of Object.keys(localStorage)) if (k.startsWith(STEP_KEY)) localStorage.removeItem(k);
+    localStorage.setItem(STEP_GAME, game);
+  } catch {
+    /* 存不了就只是刷新后回到推荐 */
+  }
+}
+/** 和 useState 一样，但值记在本机（按这一局、这一夜、这一步、这个名字）。name 要在这一步里唯一 */
+export function useStepState<T>(name: string, initial: T): [T, (v: T | ((x: T) => T)) => void] {
+  const st = useContext(StepCtx);
+  const k = st ? `${STEP_KEY}${st.key}:${name}` : null;
+  const [v, setV] = useState<T>(() => {
+    if (!k) return initial;
+    try {
+      const raw = localStorage.getItem(k);
+      return raw === null ? initial : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  const set = useCallback(
+    (x: T | ((y: T) => T)) =>
+      setV((prev) => {
+        const next = typeof x === 'function' ? (x as (y: T) => T)(prev) : x;
+        if (k)
+          try {
+            localStorage.setItem(k, JSON.stringify(next));
+          } catch {
+            /* 同上 */
+          }
+        return next;
+      }),
+    [k],
+  );
+  return [v, set];
+}
+
+/** 这一步里换了对象（例如换了两个人、换了角色）的那一块：里面记的选择另存一份 */
+export function StepScope({ scope, children }: { scope: string; children: ReactNode }) {
+  const st = useContext(StepCtx);
+  if (!st) return <>{children}</>;
+  return <StepCtx.Provider value={{ ...st, key: `${st.key}/${scope}` }}>{children}</StepCtx.Provider>;
+}
+
+export function StepProvider({ night, step, who, game, children }: { night: number; step: number; who: number; game: string; children: ReactNode }) {
+  keepGame(game);
   const [pubs, setPubs] = useState<Record<string, PhonePub>>({});
   const setPhone = useCallback((id: string, p: PhonePub | null) => {
     setPubs((xs) => {
@@ -258,7 +314,7 @@ export function StepProvider({ night, step, children }: { night: number; step: n
   }, []);
   const all = Object.values(pubs);
   const phone = all.length ? { sent: all.flatMap((x) => x.sent), changed: all.flatMap((x) => x.changed), unready: all.every((x) => x.unready) } : null;
-  return <StepCtx.Provider value={{ night, step, phone, setPhone }}>{children}</StepCtx.Provider>;
+  return <StepCtx.Provider value={{ night, step, key: `${night}-${step}-${who}`, phone, setPhone }}>{children}</StepCtx.Provider>;
 }
 
 /**
@@ -276,9 +332,10 @@ export function SendLine({ ns, what }: { ns: number[]; what: ReactNode }) {
         : sent
           ? `已经发给 ${names(ns)}：`
           : p?.unready
-            ? `先选好给什么，再点「发给 ${names(ns)}」：`
+            ? `先在上面选好给 ${names(ns)} 什么，底部按钮会变成「发给 ${names(ns)}」。`
             : `点「发给 ${names(ns)}」：`}
-      {what}
+      {/* 还没选好时不预告他手机上会显示什么 */}
+      {!p?.unready && what}
     </>
   );
 }
@@ -333,7 +390,7 @@ export function PhoneBar({ send, wait, ready = true, doneLabel = '完成，下�
       {wait
         ? btn(wait)
         : !ready
-          ? btn(doneLabel)
+          ? btn(send && !send.on ? '先在上面选好给什么' : doneLabel)
           : send?.on && send.unsent.length
             ? btn(`${send.changed ? '改了：重新发给' : '发给'} ${names(send.unsent)}`, send.sendAll, send.busy)
             : send?.on && send.unread.length
