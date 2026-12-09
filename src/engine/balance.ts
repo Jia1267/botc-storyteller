@@ -134,7 +134,7 @@ export function leanTag(lean: number): string {
   if (lean >= 1) return '帮善良';
   if (lean <= -2) return '大帮邪恶';
   if (lean <= -1) return '帮邪恶';
-  return '中立';
+  return '不偏哪边';
 }
 
 /** 推荐理由的开头一句 */

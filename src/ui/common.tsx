@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ROLES, TEAM_NAME, isEvilTeam, isPuppet, roleName, type Team } from '../engine/roles';
 import { balance, leanTag, whyPrefix, type Choice } from '../engine/balance';
@@ -84,12 +84,33 @@ export const MIN_PAGE_MS = 1000;
 /** 大字卡出来后多久才能点"看完了" */
 const CARD_MS = 400;
 
+/**
+ * 同一步里页面只长不缩：取消一个人时下面的推荐收起，页面变短，浏览器会把页面往上拉、手指下的格子跟着跳。
+ * 点下去的那一刻先把当前高度定住（点击先经过这里，再改内容）；换一步（key 变了）重新算。
+ */
+export function useNoShrink<T extends HTMLElement>(key: string) {
+  const ref = useRef<T>(null);
+  useLayoutEffect(() => {
+    if (ref.current) ref.current.style.minHeight = '';
+  }, [key]);
+  const onClickCapture = () => {
+    const el = ref.current;
+    if (el) el.style.minHeight = `${Math.max(el.offsetHeight, parseFloat(el.style.minHeight) || 0)}px`;
+  };
+  return { ref, onClickCapture };
+}
+
+/** 这一页（夜里的一步）是什么时候出来的：同一步里底栏换了按钮，不用再等一秒 */
+export const PageStartCtx = createContext<number | null>(null);
+
 export function BottomBar({ children, wide }: { children: ReactNode; wide?: boolean }) {
-  const [ready, setReady] = useState(false);
+  const start = useContext(PageStartCtx);
+  const [ready, setReady] = useState(() => start !== null && Date.now() - start >= MIN_PAGE_MS);
   useEffect(() => {
-    const t = setTimeout(() => setReady(true), MIN_PAGE_MS);
+    if (ready) return;
+    const t = setTimeout(() => setReady(true), start === null ? MIN_PAGE_MS : Math.max(0, MIN_PAGE_MS - (Date.now() - start)));
     return () => clearTimeout(t);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div
       className={`bottombar${wide ? ' wide' : ''}${ready ? '' : ' cooling'}`}
@@ -119,8 +140,26 @@ export function SayBox({ lines, title = '你要说' }: { lines: string[]; title?
   );
 }
 
+/** "轻拍 X 的肩膀，让他睁眼。"（DoBox 认得这一条，好把"手机上那条不算"接在它后面） */
+export function WakeLine({ who }: { who: ReactNode }) {
+  return (
+    <>
+      轻拍 <b>{who}</b> 的肩膀，让他睁眼。
+    </>
+  );
+}
+
+/** 这一步要当面重给（他关房前在手机上看过另一条）：叫醒他以后先说这一句 */
+export const DoLeadCtx = createContext<{ who: string } | null>(null);
+
 export function DoBox({ items, title = '你要做' }: { items: ReactNode[]; title?: string }) {
-  const xs = items.filter(Boolean);
+  const lead = useContext(DoLeadCtx);
+  let xs = items.filter(Boolean);
+  if (lead && title === '你要做') {
+    const tell = <>小声告诉他「刚才手机上那条不算，以现在这个为准」（他关房间之前在手机上看过这一步的另一条信息）。</>;
+    const i = xs.findIndex((x) => isValidElement(x) && x.type === WakeLine);
+    xs = i >= 0 ? [...xs.slice(0, i + 1), tell, ...xs.slice(i + 1)] : [<WakeLine who={lead.who} />, tell, ...xs];
+  }
   if (!xs.length) return null;
   return (
     <div className="do">
@@ -216,6 +255,8 @@ export function useEscape(onClose: () => void, box: RefObject<HTMLElement | null
 }
 
 /** 这一步正在等玩家在手机上选人：说书人这边的选人格子先锁住，值是给说书人看的说明 */
+/** 说书人亲手点了选人格子（手机上填进来的不算）：手机那一行要改说"你改过了" */
+export const PickEditCtx = createContext<(() => void) | null>(null);
 export const PickLockCtx = createContext<string | null>(null);
 
 /** 两次点击才生效的危险按钮 */
@@ -263,8 +304,10 @@ export function SeatPicker({
 }) {
   const [editing, setEditing] = useState(false);
   const lock = useContext(PickLockCtx);
+  const onEdit = useContext(PickEditCtx);
   const pick = (v: number[]) => {
     onChange(v);
+    onEdit?.();
     if (v.length === max) setEditing(false);
   };
   const tap = (n: number) => {

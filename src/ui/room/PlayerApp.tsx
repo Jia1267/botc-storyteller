@@ -293,13 +293,20 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
     });
   // 进白天了还没点的"今晚你没有行动"直接收起（当成看过了，下一夜也不会再弹）：说书人不用等他点完
   const isIdle = (m: RoomMsg) => /^N\d+-idle-/.test(m.id);
-  const staleIdle = meta.time === 'day' ? msgs.filter((m) => isIdle(m) && !seen.includes(msgKey(m))).map(msgKey) : [];
+  // "这一步说书人会当面处理"只是通知：说书人后来又发了消息、或者天亮/入夜了，就自动收起，不挡住后面的消息
+  const noteOld = (m: RoomMsg) => /^H\d+-/.test(m.id) && (/^H\d+-(night|day)-/.exec(m.id)?.[1] !== meta.time || msgs.some((o) => o.sentAt > m.sentAt));
+  const staleIdle = msgs.filter((m) => !seen.includes(msgKey(m)) && ((meta.time === 'day' && isIdle(m)) || noteOld(m))).map(msgKey);
   useEffect(() => {
     if (staleIdle.length) markSeen(staleIdle);
   }, [staleIdle.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 一条一条看：看完的在本机藏起来（记在本机，刷新也不再弹）
   const next = msgs.find((m) => !seen.includes(msgKey(m)) && !staleIdle.includes(msgKey(m)));
+  // 他在手机上选好、送到了：回到等待页时说一声"已经发给说书人了"，有新消息或天亮就不再显示
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    if (next || meta.time !== 'night') setSent(false);
+  }, [next, meta.time]);
   const finish = (m: RoomMsg, send: Promise<unknown>) => {
     markSeen([msgKey(m)]);
     send.catch((e) => setErr(roomError(e)));
@@ -318,7 +325,7 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
         onList={onList}
       />
     );
-  if (next?.ask) return <PickCard key={msgKey(next)} m={next} me={seat} seats={seats} onPick={(ans) => finish(next, answerPick(code, seat, next.id, ans))} />;
+  if (next?.ask) return <PickCard key={msgKey(next)} m={next} me={seat} seats={seats} onPick={(ans) => finish(next, answerPick(code, seat, next.id, ans).then(() => setSent(true)))} />;
   if (next)
     return (
       <ShowCard
@@ -354,6 +361,7 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
                 ? '现在是夜晚：低着头或闭着眼。有消息会自动弹出来，看完点"看完了"；说书人也可能轻拍你，当面处理。'
                 : '有消息会自动弹出来。看完点"看完了"。'}
       </p>
+      {sent && <p className="card">你选的已经发给说书人了。</p>}
       {meta.phase === 'game' && <SeatRing order={order} alive={alive} ghost={meta.ai?.ghost} me={seat} seats={seats} />}
       {pubLog && meta.phase === 'game' && (
         <button className="btn btn-ghost btn-sm" onClick={() => setShowLog(true)}>

@@ -7,7 +7,7 @@ import { demonSeat, seatName, teamOf, wakesAs } from '../../engine/core';
 import { currentSlot, minionSeats, pendingActors, shouldRun, slotActor, slotsFor } from '../../engine/flow';
 import type { GameState, Seat, SlotId } from '../../engine/types';
 import { answerOf, hashUnit, idleMsgId, isNightMsg, msgStatus, nightMsgId, sameBody, type MsgBody, type PickAnswer, type PickAsk } from '../../room/protocol';
-import { BottomBar, ConfirmButton, PickLockCtx, type CardContent } from '../common';
+import { BottomBar, ConfirmButton, DoLeadCtx, PageStartCtx, PickEditCtx, PickLockCtx, type CardContent } from '../common';
 import { useRoom, type HostRoom } from './hostRoom';
 
 /** 房间开着、在游戏中：夜里走手机 */
@@ -17,7 +17,8 @@ const phoneOf = (room: HostRoom, n: number, off: number[] = room.offline) => pho
 
 /** 说书人改成当面处理时，告诉他的手机一声（不算夜里要点完的消息，不挡天亮） */
 const inPersonNote = (s: GameState, n: number): [string, MsgBody] => [
-  `H${s.night}-${s.ns!.slot}-${n}`,
+  // 中间带上是夜里还是白天：天亮/入夜以后手机上自动收起
+  `H${s.night}-${s.phase === 'night' ? 'night' : 'day'}-${s.ns!.slot}-${n}`,
   {
     card: {
       title: '这一步说书人会当面处理',
@@ -169,15 +170,28 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   }, [on, room.ready, st, n, id]);
 
   const pk = pick ? JSON.stringify(pick) : '';
+  const lastPk = useRef('');
+  const markEdit = ctx?.markEdit;
+  const editedRef = useRef(!!ctx?.edited);
+  editedRef.current = !!ctx?.edited;
   useEffect(() => {
     if (!pk) return;
+    const changed = !!lastPk.current && lastPk.current !== pk;
+    lastPk.current = pk;
+    // 说书人改过的，只有他在手机上重新选了才盖掉（刷新/撤销回来不盖）
+    if (editedRef.current && !changed) return;
     const a: PickAnswer = JSON.parse(pk);
     latest.current.onPick(a.seats ?? [], a);
-  }, [pk]);
+    // 他在手机上重新选了：以他新选的为准，不再说"你改过了"
+    if (changed) markEdit?.(false);
+  }, [pk, markEdit]);
 
   const who = seatName(n);
+  const edited = !!ctx?.edited && o.count > 0;
   const text = pick
-    ? `${who} 在手机上${answerText(o, pick)}（已填到下面，可以改）`
+    ? edited
+      ? `${who} 在手机上${answerText(o, pick)}；你在下面改过了，以下面的为准`
+      : `${who} 在手机上${answerText(o, pick)}（已填到下面，可以改）`
     : st === 'got'
         ? `已发到 ${who} 手机上，等他选…`
         : st === 'sent'
@@ -214,7 +228,14 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
     setAsking(askId, waiting);
     return () => setAsking(askId, false);
   }, [setAsking, askId, waiting]);
-  if (before) return { on: true, view: <p className="dim">{who} 关房间之前已经在手机上选好了（填在下面），不用再让他指。</p>, ans: undefined, wait: null };
+  // 同一个位置只换文字：选人格子不会上下跳
+  if (before)
+    return {
+      on: true,
+      view: <p className="dim">{edited ? `${who} 关房间之前在手机上选过人；你在下面改过了，以下面的为准，不用再让他指。` : `${who} 关房间之前已经在手机上选好了（填在下面），不用再让他指。`}</p>,
+      ans: undefined,
+      wait: null,
+    };
   return { on, view, ans: pick, wait: on && !pick ? `等 ${who} 在手机上选` : null };
 }
 
@@ -345,7 +366,7 @@ type PhonePub = {
   unready?: boolean;
 };
 /** 现在是第几夜第几步，以及这一步的发送状态（"你要做"和底部按钮看的是同一份） */
-export const StepCtx = createContext<{ night: number; step: number; key: string; /** 这一步本身（不含 StepScope） */ base: string; setAsking: (id: string, on: boolean) => void; phone: PhonePub | null; setPhone: (id: string, p: PhonePub | null) => void } | null>(null);
+export const StepCtx = createContext<{ night: number; step: number; key: string; /** 这一步本身（不含 StepScope） */ base: string; setAsking: (id: string, on: boolean) => void; edited: boolean; markEdit: (on: boolean) => void; phone: PhonePub | null; setPhone: (id: string, p: PhonePub | null) => void } | null>(null);
 
 /*
  * 这一步里说书人选了什么（选哪种给法、手动填的数字、点了谁）记在本机：
@@ -419,10 +440,39 @@ export function StepProvider({ night, step, who, game, children }: { night: numb
   const phone = all.length ? { sent: cat('sent'), changed: cat('changed'), seen: cat('seen'), read: cat('read'), stale: cat('stale'), unready: all.every((x) => x.unready) } : null;
   const key = `${night}-${step}-${who}`;
   const [asks, setAsks] = useState<string[]>([]);
+  const [start] = useState(() => Date.now());
+  // 说书人亲手改过选的人（记在本机，刷新/撤销回来还在）：手机那一行改说"你改过了"
+  const editKey = `${STEP_KEY}${key}:edited`;
+  const [edited, setEdited] = useState(() => {
+    try {
+      return localStorage.getItem(editKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const markEdit = useCallback(
+    (on: boolean) => {
+      setEdited(on);
+      try {
+        if (on) localStorage.setItem(editKey, '1');
+        else localStorage.removeItem(editKey);
+      } catch {
+        /* 存不了只是刷新后不记得 */
+      }
+    },
+    [editKey],
+  );
+  const onEdit = useCallback(() => markEdit(true), [markEdit]);
   const setAsking = useCallback((id: string, on: boolean) => setAsks((xs) => (on ? (xs.includes(id) ? xs : [...xs, id]) : xs.includes(id) ? xs.filter((x) => x !== id) : xs)), []);
   return (
-    <StepCtx.Provider value={{ night, step, key, base: key, setAsking, phone, setPhone }}>
-      <PickLockCtx.Provider value={asks.length ? '他正在手机上选，选好会自动填到这里。要改成当面，点上面的「不等了，这一步当面处理」。' : null}>{children}</PickLockCtx.Provider>
+    <StepCtx.Provider value={{ night, step, key, base: key, setAsking, phone, setPhone, edited, markEdit }}>
+      <PageStartCtx.Provider value={start}>
+        <PickEditCtx.Provider value={onEdit}>
+          <DoLeadCtx.Provider value={phone?.stale.length ? { who: names(phone.stale) } : null}>
+            <PickLockCtx.Provider value={asks.length ? '他正在手机上选，选好会自动填到这里。要改成当面处理，用上面那个按钮。' : null}>{children}</PickLockCtx.Provider>
+          </DoLeadCtx.Provider>
+        </PickEditCtx.Provider>
+      </PageStartCtx.Provider>
     </StepCtx.Provider>
   );
 }
@@ -457,17 +507,6 @@ export function SendLine({ ns, what }: { ns: number[]; what: ReactNode }) {
 }
 
 /** 关了房间、改成当面给的信息和他手机上看过的不一样：提醒说书人当面说清以哪条为准 */
-export function StaleNote() {
-  const p = useContext(StepCtx)?.phone;
-  if (!p?.stale.length) return null;
-  const who = names(p.stale);
-  return (
-    <p className="card card-warn">
-      {who} 关房间之前在手机上看过这一步的另一条信息。当面给：轻拍他的肩膀叫醒他，小声告诉他「刚才手机上那条不算，以现在这个为准」，再照上面给他。
-    </p>
-  );
-}
-
 /** 发给 n 号的一张卡（附带"小声说"的话） */
 export const infoTo = (n: number, card: CardContent, lines?: string[], tag = 'info', role?: CardContent): PhoneItem => ({
   n,

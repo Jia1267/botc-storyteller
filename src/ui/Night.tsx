@@ -28,13 +28,13 @@ import {
 import { SLOT_TITLE, abilityNoSetup, dawnLines, hadikhiaLifeLines, librarianZeroLines, lilmonstaPhoneLines, zeroCard, mixedDuskLines, phoneDuskLines, slotLines } from '../engine/scripts';
 import type { GameState, Seat, SlotId } from '../engine/types';
 import { stepRng, type Game } from '../store';
-import { BottomBar, ChoicePanel, ConfirmButton, DoBox, LeanTag, SayBox, SeatPicker, Sheet, TableCtx, TwoChoice, drunkWhy, roleCard, seatMarks, usePoint, useUi } from './common';
+import { BottomBar, ChoicePanel, ConfirmButton, DoBox, LeanTag, SayBox, SeatPicker, Sheet, TableCtx, TwoChoice, WakeLine, drunkWhy, useNoShrink, roleCard, seatMarks, usePoint, useUi } from './common';
 import { shuffle } from '../engine/rng';
 import { GrimoirePanel, spyRows } from './Grimoire';
 import { Icon } from './icons';
 import { KlutzPrompt, MoonchildPrompt, PixiePrompt, promptPending } from './Prompts';
 import { useRoom } from './room/hostRoom';
-import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StaleNote, StepProvider, StepScope, useStepState } from './room/nightRoom';
+import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepProvider, StepScope, useStepState } from './room/nightRoom';
 
 interface StepProps {
   g: Game;
@@ -52,6 +52,7 @@ export function NightScreen({ g }: { g: Game }) {
   const room = useRoom();
   // 开着房间、刷新后还没读到房间：这一步要不要发到手机上还不知道，标题和正文都先别显示
   const reading = !!room.code && !room.loaded;
+  const hold = useNoShrink<HTMLDivElement>(`${s.night}-${cur}-${actor?.n ?? 0}`);
 
   return (
     <main className="main split night">
@@ -60,7 +61,7 @@ export function NightScreen({ g }: { g: Game }) {
       </div>
       {/* 标题那一行（叫醒 / 轮到）和下面的步骤看同一份手机状态 */}
       <StepProvider night={s.night} step={s.ns!.slot} who={actor?.n ?? 0} game={s.seats.map((x) => `${x.n}:${x.role}`).join()} key={`${s.night}-${cur}-${actor?.n ?? 0}`}>
-      <div className="stack">
+      <div className="stack" ref={hold.ref} onClickCapture={hold.onClickCapture}>
         <div className="step-head">
           <span className="kicker">
             第 {s.night} 夜 · 第 {pos} 步 / 共约 {visible.length} 步
@@ -92,8 +93,6 @@ export function NightScreen({ g }: { g: Game }) {
         ) : (
           <>
             <SlotBody g={g} s={s} slot={eff} actor={actor} />
-            {/* 放在最后：出现时不把上面的选人格子往下推 */}
-            <StaleNote />
           </>
         )}
       </div>
@@ -208,11 +207,7 @@ function ActorLine({ s, actor, slot }: { s: GameState; actor: Seat; slot: SlotId
   );
 }
 
-const wake = (n: number) => (
-  <>
-    轻拍 <b>{seatName(n)}</b> 的肩膀，让他睁眼。
-  </>
-);
+const wake = (n: number) => <WakeLine who={seatName(n)} />;
 const sleep = '让他闭眼。';
 
 /** 给某人看新身份（角色 + 阵营） */
