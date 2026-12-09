@@ -105,7 +105,7 @@ export default function PlayerApp({ code }: { code: string }) {
         <p className="card card-warn">
           {inGame.current
             ? `说书人关掉了房间 ${code}：这一局还没结束，接下来改成当面进行。放下手机：夜里低着头或闭着眼，等说书人轻拍你；白天听说书人的。`
-            : `说书人在游戏中关掉了房间 ${code}，这一局后面改成了当面进行。还在玩的话，听说书人的；已经打完了就不用管这一页。`}
+            : `说书人在游戏中关掉了房间 ${code}，这一局后面改成了当面进行。还在玩的话：夜里低着头或闭着眼，等说书人轻拍你；白天听说书人的。已经打完了就不用管这一页。`}
         </p>
         {live && (
           <button className="btn btn-outline btn-block" onClick={() => setShowLive(true)}>
@@ -351,7 +351,7 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
             : !meta.ai && meta.time === 'day'
               ? '现在是白天：听说书人的。有消息会自动弹出来。'
               : !meta.ai && meta.time === 'night'
-                ? '现在是夜晚：有消息会自动弹出来，看完点"看完了"；没有就等着。'
+                ? '现在是夜晚：低着头或闭着眼。有消息会自动弹出来，看完点"看完了"；说书人也可能轻拍你，当面处理。'
                 : '有消息会自动弹出来。看完点"看完了"。'}
       </p>
       {meta.phase === 'game' && <SeatRing order={order} alive={alive} ghost={meta.ai?.ghost} me={seat} seats={seats} />}

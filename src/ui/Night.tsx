@@ -91,8 +91,9 @@ export function NightScreen({ g }: { g: Game }) {
           )
         ) : (
           <>
-            <StaleNote />
             <SlotBody g={g} s={s} slot={eff} actor={actor} />
+            {/* 放在最后：出现时不把上面的选人格子往下推 */}
+            <StaleNote />
           </>
         )}
       </div>
@@ -1086,7 +1087,9 @@ function FortuneAnswer({ g, s, actor, picks, wait }: StepProps & { picks: [numbe
   const [sel, setSel] = useStepState(`sel@1064:${choices.map((c) => c.key).join('|')}`, rec);
   const c = choices[sel];
   const phoneOn = usePhoneOn(actor.n);
-  const phone = usePhoneSend(s, [{ n: actor.n, tag: 'info', body: { card: { title: `${seatName(picks[0])}和${seatName(picks[1])}之中`, big: [c.value ? '有恶魔' : '没有恶魔'] } } }]);
+  // 按座位号排：同样两个人先点谁后点谁，手机上都是同一条（不会被当成改了内容）
+  const [pa, pb] = [...picks].sort((x, y) => x - y);
+  const phone = usePhoneSend(s, [{ n: actor.n, tag: 'info', body: { card: { title: `${seatName(pa)}和${seatName(pb)}之中`, big: [c.value ? '有恶魔' : '没有恶魔'] } } }]);
   const finish = () => done({ kind: 'fortune', picks, yes: c.value, truth: c.truth, twist: c.twist });
   return (
     <>

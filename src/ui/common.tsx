@@ -215,6 +215,9 @@ export function useEscape(onClose: () => void, box: RefObject<HTMLElement | null
   }, [box]);
 }
 
+/** 这一步正在等玩家在手机上选人：说书人这边的选人格子先锁住，值是给说书人看的说明 */
+export const PickLockCtx = createContext<string | null>(null);
+
 /** 两次点击才生效的危险按钮 */
 export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn btn-danger btn-block', ariaLabel }: { label: string; confirmLabel: string; onConfirm: () => void; className?: string; ariaLabel?: string }) {
   const [armed, setArmed] = useState(false);
@@ -223,11 +226,11 @@ export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn
   useEffect(() => {
     if (!armed) return;
     const a = setTimeout(() => setReady(true), 500);
-    // 6 秒内点第二下：犹豫一下也来得及
+    // 10 秒内点第二下：犹豫一下、看一眼桌上也来得及
     const b = setTimeout(() => {
       setArmed(false);
       setReady(false);
-    }, 6000);
+    }, 10000);
     return () => {
       clearTimeout(a);
       clearTimeout(b);
@@ -259,6 +262,7 @@ export function SeatPicker({
   table?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const lock = useContext(PickLockCtx);
   const pick = (v: number[]) => {
     onChange(v);
     if (v.length === max) setEditing(false);
@@ -277,10 +281,10 @@ export function SeatPicker({
   const selKey = selected.join(',');
   const disKey = disabled.join(',');
   useEffect(() => {
-    if (inSheet || !table) return;
+    if (inSheet || !table || lock) return;
     register(id, { selected: selKey ? selKey.split(',').map(Number) : [], disabled: disKey ? disKey.split(',').map(Number) : [], tap: (n) => tapRef.current(n) });
     return () => register(id, null);
-  }, [inSheet, table, register, id, selKey, disKey]);
+  }, [inSheet, table, register, id, selKey, disKey, lock]);
   if (collapse && max > 0 && selected.length === max && !editing)
     return (
       <div className="picked">
@@ -295,12 +299,13 @@ export function SeatPicker({
   return (
     <div className="stack" style={{ gap: 8 }}>
       {label && <div className="dim">{label}</div>}
+      {lock && <div className="dim">{lock}</div>}
       <div className="seat-grid">
         {s.seats.filter((x) => !x.left).map((x) => (
           <button
             key={x.n}
             className={`seat-btn${selected.includes(x.n) ? ' sel' : ''}${x.alive ? '' : ' dead'}${isEvil(x) ? ' evil-r' : ''}`}
-            disabled={disabled.includes(x.n)}
+            disabled={!!lock || disabled.includes(x.n)}
             aria-pressed={selected.includes(x.n)}
             aria-label={`${seatName(x.n)} ${roleName(x.role)}${x.alive ? '' : ' 已死亡'}`}
             onClick={() => tap(x.n)}
