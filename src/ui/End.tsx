@@ -13,7 +13,7 @@ import { GrimoireCircle } from './Grimoire';
 import { Icon } from './icons';
 import { Emblem } from './Emblem';
 import { drawResult, drawScriptSheet, endWhen, keyMoments } from './result';
-import { archiveGame, archiveMvp, askPersist, exportArchived, gameKey, loadArchive, scoreTimeline, track } from '../archive';
+import { archiveGame, archiveMvp, archivedMvp, askPersist, exportArchived, gameKey, loadArchive, scoreTimeline, track } from '../archive';
 
 /** 记录按"开局 / 第N夜 / 第N天"分组 */
 function logGroups(log: LogEntry[]) {
@@ -227,7 +227,7 @@ function EndRoom({ s }: { s: GameState }) {
       if (voters) archiveMvp(latest.current.s, votes, voters);
     }
   }, [mvpKey]);
-  if (!room.code) return null;
+  if (!room.code) return <ClosedMvp s={s} />;
   const ranked = Object.entries(end?.mvp ?? {}).sort((a, b) => b[1] - a[1]);
   const total = s.seats.filter((x) => room.seats[x.n]).length;
   return (
@@ -240,16 +240,34 @@ function EndRoom({ s }: { s: GameState }) {
       </p>
       {total > 0 && (end?.voters ?? 0) >= total && ranked.length > 0 && (
         <p className="card" style={{ textAlign: 'center' }}>
-          大家都投完了：本局 MVP 是{' '}
-          <b>
-            {ranked
-              .filter(([, v]) => v === ranked[0][1])
-              .map(([n]) => seatName(Number(n)))
-              .join('、')}
-          </b>
-          （{ranked[0][1]} 票）
+          {total < s.seats.length ? `用手机的 ${total} 人都投完了` : '大家都投完了'}：本局 MVP 是 <b>{topOf(ranked)}</b>（{ranked[0][1]} 票）
         </p>
       )}
+    </div>
+  );
+}
+
+const topOf = (ranked: [string, number][]) =>
+  ranked
+    .filter(([, v]) => v === ranked[0][1])
+    .map(([n]) => seatName(Number(n)))
+    .join('、');
+
+/** 房间关了：票数从「我带过的局」里拿（关房前收到的最后一次），宣布 MVP 时还看得到 */
+function ClosedMvp({ s }: { s: GameState }) {
+  const mvp = archivedMvp(s);
+  if (!mvp?.voters) return null;
+  const ranked = Object.entries(mvp.votes).filter(([, v]) => typeof v === 'number' && v > 0).sort((a, b) => b[1] - a[1]);
+  if (!ranked.length) return null;
+  return (
+    <div className="card stack" style={{ gap: 6 }}>
+      <b>MVP 投票（房间已关，这是关房前收到的票）</b>
+      <p>
+        {mvp.voters} 人投了：{ranked.map(([n, v]) => `${seatName(Number(n))} ${v} 票`).join('，')}
+      </p>
+      <p className="card" style={{ textAlign: 'center' }}>
+        票最多的是 <b>{topOf(ranked)}</b>（{ranked[0][1]} 票）
+      </p>
     </div>
   );
 }

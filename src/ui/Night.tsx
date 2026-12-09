@@ -58,7 +58,9 @@ export function NightScreen({ g }: { g: Game }) {
       <div className="side">
         <GrimoirePanel s={s} awake={awakeSeats(s)} point={table.point} picker={table.picker} />
       </div>
-      <div className="stack" key={`${s.night}-${cur}-${actor?.n ?? 0}`}>
+      {/* 标题那一行（叫醒 / 轮到）和下面的步骤看同一份手机状态 */}
+      <StepProvider night={s.night} step={s.ns!.slot} who={actor?.n ?? 0} game={s.seats.map((x) => `${x.n}:${x.role}`).join()} key={`${s.night}-${cur}-${actor?.n ?? 0}`}>
+      <div className="stack">
         <div className="step-head">
           <span className="kicker">
             第 {s.night} 夜 · 第 {pos} 步 / 共约 {visible.length} 步
@@ -88,11 +90,10 @@ export function NightScreen({ g }: { g: Game }) {
             <p className="dim">正在读取房间 {room.code}，看这一步要不要发到手机上…</p>
           )
         ) : (
-          <StepProvider night={s.night} step={s.ns!.slot} who={actor?.n ?? 0} game={s.seats.map((x) => `${x.n}:${x.role}`).join()}>
-            <SlotBody g={g} s={s} slot={eff} actor={actor} />
-          </StepProvider>
+          <SlotBody g={g} s={s} slot={eff} actor={actor} />
         )}
       </div>
+      </StepProvider>
       {s.ns!.goonInform && <GoonInformSheet g={g} />}
       <NightPhones s={s} />
     </main>

@@ -65,6 +65,8 @@ export interface CardContent {
   lines?: string[];
   /** 一行一行的小字（给间谍看的魔典） */
   rows?: string[];
+  /** 底下按钮的字（默认"看完了"）：只是通知、没东西要看时写"知道了" */
+  ok?: string;
 }
 
 export interface Ui {
@@ -593,7 +595,7 @@ export function ShowCard({ c, onDone, quiet = false }: { c: CardContent; onDone:
         </div>
       )}
       <button className="btn btn-ghost btn-block done" style={ready ? undefined : { opacity: 0.6 }} onClick={() => ready && onDone()}>
-        看完了
+        {c.ok ?? '看完了'}
       </button>
       {side && <p className="legal">钟楼说书人 · 非官方桌游辅助工具</p>}
     </div>

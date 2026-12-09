@@ -18,12 +18,30 @@ const phoneOf = (room: HostRoom, n: number) => phonesOn(room) && !!room.seats[n]
 /** 说书人改成当面处理时，告诉他的手机一声（不算夜里要点完的消息，不挡天亮） */
 const inPersonNote = (s: GameState, n: number): [string, MsgBody] => [
   `H${s.night}-${s.ns!.slot}-${n}`,
-  { card: { title: '这一步说书人会当面处理', big: [], lines: ['你不用在手机上操作了，看说书人。'] } },
+  { card: { title: '这一步说书人会当面处理', big: [], lines: ['你不用在手机上操作了，看说书人。'], ok: '知道了' } },
 ];
 
 export function usePhoneOn(n: number | undefined) {
   const room = useRoom();
-  return n !== undefined && phoneOf(room, n);
+  const p = useContext(StepCtx)?.phone;
+  // 房间关了，但他已经在手机上看过这一步的信息：照手机的说法（"已经发给"），不再让说书人当面叫醒他
+  return n !== undefined && (phoneOf(room, n) || (!phonesOn(room) && !!p?.seen.includes(n)));
+}
+
+/*
+ * 这一步他在手机上看过的信息记在本机（按座位记内容）：游戏中关了房间以后，
+ * 看过的人不用再当面叫醒一次；关房以后又改了内容的，照当面处理。
+ */
+function seenKey(ctx: { base: string } | null) {
+  return ctx ? `${STEP_KEY}${ctx.base}:phoneSeen` : null;
+}
+function loadSeen(k: string | null): Record<string, string> {
+  if (!k) return {};
+  try {
+    return JSON.parse(localStorage.getItem(k) ?? '{}');
+  } catch {
+    return {};
+  }
 }
 
 type Status = 'none' | 'changed' | 'sent' | 'got' | 'read';
@@ -161,9 +179,25 @@ export interface PhoneItem {
 
 export function usePhoneSend(s: GameState, items: PhoneItem[]) {
   const room = useRoom();
-  const on = items.length > 0 && items.every((x) => phoneOf(room, x.n));
+  const ctx = useContext(StepCtx);
+  const sk = seenKey(ctx);
+  const seen = loadSeen(sk);
+  const closed = !phonesOn(room);
+  // 房间关了：只有看过、而且内容没改的，算已经给过他了
+  const seenNow = (x: PhoneItem) => closed && seen[x.n] === JSON.stringify(x.body);
+  const on = items.length > 0 && items.every((x) => phoneOf(room, x.n) || seenNow(x));
   const xs = on ? items.map((x) => ({ ...x, id: stepId(s, x.n, x.tag) })) : [];
-  const sts = xs.map((x) => statusOf(room, x.n, x.id, x.body));
+  const sts = xs.map((x) => (seenNow(x) ? 'read' : statusOf(room, x.n, x.id, x.body)));
+  // 他点了看完了：记下来（关房以后用）
+  const readKey = closed ? '' : JSON.stringify(Object.fromEntries(xs.filter((_, i) => sts[i] === 'read').map((x) => [x.n, JSON.stringify(x.body)])));
+  useEffect(() => {
+    if (!sk || !readKey || readKey === '{}') return;
+    try {
+      localStorage.setItem(sk, JSON.stringify({ ...loadSeen(sk), ...JSON.parse(readKey) }));
+    } catch {
+      /* 存不了：关房以后照当面处理 */
+    }
+  }, [sk, readKey]);
   const unsent = xs.filter((_, i) => sts[i] === 'none' || sts[i] === 'changed');
   const unread = xs.filter((_, i) => sts[i] !== 'read');
   const [busy, setBusy] = useState(false);
@@ -172,16 +206,16 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
   const hookId = useId();
   // 还没选好要给什么（手动指定没填完）：没有可发的
   const pubKey = on
-    ? `${xs.filter((_, i) => sts[i] !== 'none' && sts[i] !== 'changed').map((x) => x.n).join()}|${xs.filter((_, i) => sts[i] === 'changed').map((x) => x.n).join()}`
+    ? `${xs.filter((_, i) => sts[i] !== 'none' && sts[i] !== 'changed').map((x) => x.n).join()}|${xs.filter((_, i) => sts[i] === 'changed').map((x) => x.n).join()}|${xs.filter((x) => seenNow(x)).map((x) => x.n).join()}`
     : items.length === 0
       ? 'unready'
       : '';
   useLayoutEffect(() => {
     if (!setPhone) return;
-    if (pubKey === 'unready') setPhone(hookId, { sent: [], changed: [], unready: true });
+    if (pubKey === 'unready') setPhone(hookId, { sent: [], changed: [], seen: [], unready: true });
     else {
-      const [sent, changed] = pubKey.split('|').map((x) => (x ? x.split(',').map(Number) : []));
-      setPhone(hookId, pubKey ? { sent, changed: changed ?? [] } : null);
+      const [sent, changed, seen] = pubKey.split('|').map((x) => (x ? x.split(',').map(Number) : []));
+      setPhone(hookId, pubKey ? { sent, changed: changed ?? [], seen: seen ?? [] } : null);
     }
     return () => setPhone(hookId, null);
   }, [pubKey, setPhone, hookId]);
@@ -241,9 +275,9 @@ function ResendButton({ className, onResend }: { className: string; onResend: ()
 }
 
 /** 这一步发到手机上的状态（由 usePhoneSend 交上来）：哪些人已经发了、哪些发了以后又改了 */
-type PhonePub = { sent: number[]; changed: number[]; unready?: boolean };
+type PhonePub = { sent: number[]; changed: number[]; /** 房间关了、但他已经在手机上看过 */ seen: number[]; unready?: boolean };
 /** 现在是第几夜第几步，以及这一步的发送状态（"你要做"和底部按钮看的是同一份） */
-export const StepCtx = createContext<{ night: number; step: number; key: string; phone: PhonePub | null; setPhone: (id: string, p: PhonePub | null) => void } | null>(null);
+export const StepCtx = createContext<{ night: number; step: number; key: string; /** 这一步本身（不含 StepScope） */ base: string; phone: PhonePub | null; setPhone: (id: string, p: PhonePub | null) => void } | null>(null);
 
 /*
  * 这一步里说书人选了什么（选哪种给法、手动填的数字、点了谁）记在本机：
@@ -313,29 +347,33 @@ export function StepProvider({ night, step, who, game, children }: { night: numb
     });
   }, []);
   const all = Object.values(pubs);
-  const phone = all.length ? { sent: all.flatMap((x) => x.sent), changed: all.flatMap((x) => x.changed), unready: all.every((x) => x.unready) } : null;
-  return <StepCtx.Provider value={{ night, step, key: `${night}-${step}-${who}`, phone, setPhone }}>{children}</StepCtx.Provider>;
+  const phone = all.length ? { sent: all.flatMap((x) => x.sent), changed: all.flatMap((x) => x.changed), seen: all.flatMap((x) => x.seen), unready: all.every((x) => x.unready) } : null;
+  const key = `${night}-${step}-${who}`;
+  return <StepCtx.Provider value={{ night, step, key, base: key, phone, setPhone }}>{children}</StepCtx.Provider>;
 }
 
 /**
  * "你要做"里的发送说明。只照着底部按钮那份状态说：
- * 改过 → "你改了给法，点「改了：重新发给 X」"；都发了 → "已经发给 X"；其余（还没发、还没选好、没用手机）→ "点「发给 X」"，绝不说没发生的"已经发了"。
+ * 内容变了（改了给法，或者撤销回去改了前面的事）→ "X 手机上那条和现在要给的不一样了，点「改了：重新发给 X」"；都发了 → "已经发给 X"；其余（还没发、还没选好、没用手机）→ "点「发给 X」"，绝不说没发生的"已经发了"。
  */
 export function SendLine({ ns, what }: { ns: number[]; what: ReactNode }) {
   const p = useContext(StepCtx)?.phone;
   const changed = !!p && ns.some((n) => p.changed.includes(n));
   const sent = !!p && ns.length > 0 && ns.every((n) => p.sent.includes(n));
+  const seen = !!p && ns.length > 0 && ns.every((n) => p.seen.includes(n));
   return (
     <>
       {changed
-        ? `你改了给法，点「改了：重新发给 ${names(ns)}」：`
-        : sent
+        ? `${names(ns)} 手机上那条和现在要给的不一样了，点「改了：重新发给 ${names(ns)}」：`
+        : seen
+          ? `${names(ns)} 关房间之前已经在手机上看过了，不用再叫醒他，直接点「完成，下一步」。`
+          : sent
           ? `已经发给 ${names(ns)}：`
           : p?.unready
             ? `先在上面选好给 ${names(ns)} 什么，底部按钮会变成「发给 ${names(ns)}」。`
             : `点「发给 ${names(ns)}」：`}
       {/* 还没选好时不预告他手机上会显示什么 */}
-      {!p?.unready && what}
+      {!p?.unready && !seen && what}
     </>
   );
 }

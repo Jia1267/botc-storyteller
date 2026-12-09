@@ -82,6 +82,9 @@ export function archiveMvp(s: GameState, votes: Record<string, number>, voters: 
   writeList(ST_KEY, list);
 }
 
+/** 这一局存下来的 MVP 票数（关了房间以后说书人还能看） */
+export const archivedMvp = (s: GameState) => readList<Archived>(ST_KEY).find((x) => x.key === gameKey(s) && x.s.endedAt === s.endedAt)?.mvp;
+
 export const isArchived =(s: GameState) => readList<Archived>(ST_KEY).some((x) => x.key === gameKey(s) && x.s.endedAt === s.endedAt);
 
 /** 当前这局存不下时让位：删掉最旧的 5 局；没得删返回 false */
