@@ -18,7 +18,15 @@ const phoneOf = (room: HostRoom, n: number) => phonesOn(room) && !!room.seats[n]
 /** 说书人改成当面处理时，告诉他的手机一声（不算夜里要点完的消息，不挡天亮） */
 const inPersonNote = (s: GameState, n: number): [string, MsgBody] => [
   `H${s.night}-${s.ns!.slot}-${n}`,
-  { card: { title: '这一步说书人会当面处理', big: [], lines: ['你不用在手机上操作了，看说书人。'], ok: '知道了' } },
+  {
+    card: {
+      title: '这一步说书人会当面处理',
+      big: [],
+      // 夜里大家低着头：不能叫他抬头看说书人（会看到别人被叫醒）
+      lines: [s.phase === 'night' ? '你不用在手机上操作了。低着头或闭着眼，等说书人轻拍你。' : '你不用在手机上操作了，听说书人的。'],
+      ok: '知道了',
+    },
+  },
 ];
 
 export function usePhoneOn(n: number | undefined) {
@@ -97,6 +105,9 @@ const answerText = (o: AskOpts, a: PickAnswer) =>
  */
 export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats: number[], ans: PickAnswer) => void) {
   const room = useRoom();
+  const p = useContext(StepCtx)?.phone;
+  // 关房以前他已经在手机上选好、也看完了这一步的结果：他选的人已经填在下面了，不用再当面问一遍
+  const before = !o.off && !phonesOn(room) && !!p?.seen.includes(n);
   const on = !o.off && phoneOf(room, n);
   const id = stepId(s, n, o.tag ?? 'pick');
   const st = on ? statusOf(room, n, id) : 'none';
@@ -163,6 +174,7 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
       )}
     </div>
   );
+  if (before) return { on: true, view: <p className="dim">{who} 关房间之前已经在手机上选好了（填在下面）。</p>, ans: undefined, wait: null };
   return { on, view, ans: pick, wait: on && !pick ? `等 ${who} 在手机上选` : null };
 }
 
@@ -205,17 +217,22 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
   const setPhone = useContext(StepCtx)?.setPhone;
   const hookId = useId();
   // 还没选好要给什么（手动指定没填完）：没有可发的
+  // 关了房间、改成当面给：他手机上看过的那条和现在要给的不一样（要当面告诉他以这个为准）
+  const stale = closed ? items.filter((x) => seen[x.n] !== undefined && !seenNow(x)).map((x) => x.n) : [];
+  const ns = (f: (x: (typeof xs)[number], i: number) => boolean) => xs.filter(f).map((x) => x.n).join();
   const pubKey = on
-    ? `${xs.filter((_, i) => sts[i] !== 'none' && sts[i] !== 'changed').map((x) => x.n).join()}|${xs.filter((_, i) => sts[i] === 'changed').map((x) => x.n).join()}|${xs.filter((x) => seenNow(x)).map((x) => x.n).join()}`
+    ? [ns((_, i) => sts[i] !== 'none' && sts[i] !== 'changed'), ns((_, i) => sts[i] === 'changed'), ns((x) => seenNow(x)), ns((_, i) => sts[i] === 'read'), ''].join('|')
     : items.length === 0
       ? 'unready'
-      : '';
+      : stale.length
+        ? `||||${stale.join()}`
+        : '';
   useLayoutEffect(() => {
     if (!setPhone) return;
-    if (pubKey === 'unready') setPhone(hookId, { sent: [], changed: [], seen: [], unready: true });
+    if (pubKey === 'unready') setPhone(hookId, { sent: [], changed: [], seen: [], read: [], stale: [], unready: true });
     else {
-      const [sent, changed, seen] = pubKey.split('|').map((x) => (x ? x.split(',').map(Number) : []));
-      setPhone(hookId, pubKey ? { sent, changed: changed ?? [], seen: seen ?? [] } : null);
+      const [sent, changed, seen, read, stale] = pubKey.split('|').map((x) => (x ? x.split(',').map(Number) : []));
+      setPhone(hookId, pubKey ? { sent, changed, seen, read, stale } : null);
     }
     return () => setPhone(hookId, null);
   }, [pubKey, setPhone, hookId]);
@@ -275,7 +292,17 @@ function ResendButton({ className, onResend }: { className: string; onResend: ()
 }
 
 /** 这一步发到手机上的状态（由 usePhoneSend 交上来）：哪些人已经发了、哪些发了以后又改了 */
-type PhonePub = { sent: number[]; changed: number[]; /** 房间关了、但他已经在手机上看过 */ seen: number[]; unready?: boolean };
+type PhonePub = {
+  sent: number[];
+  changed: number[];
+  /** 房间关了、但他已经在手机上看过 */
+  seen: number[];
+  /** 他点了"看完了" */
+  read: number[];
+  /** 房间关了、改成当面给，但和他手机上看过的那条不一样 */
+  stale: number[];
+  unready?: boolean;
+};
 /** 现在是第几夜第几步，以及这一步的发送状态（"你要做"和底部按钮看的是同一份） */
 export const StepCtx = createContext<{ night: number; step: number; key: string; /** 这一步本身（不含 StepScope） */ base: string; phone: PhonePub | null; setPhone: (id: string, p: PhonePub | null) => void } | null>(null);
 
@@ -347,7 +374,8 @@ export function StepProvider({ night, step, who, game, children }: { night: numb
     });
   }, []);
   const all = Object.values(pubs);
-  const phone = all.length ? { sent: all.flatMap((x) => x.sent), changed: all.flatMap((x) => x.changed), seen: all.flatMap((x) => x.seen), unready: all.every((x) => x.unready) } : null;
+  const cat = (k: 'sent' | 'changed' | 'seen' | 'read' | 'stale') => all.flatMap((x) => x[k]);
+  const phone = all.length ? { sent: cat('sent'), changed: cat('changed'), seen: cat('seen'), read: cat('read'), stale: cat('stale'), unready: all.every((x) => x.unready) } : null;
   const key = `${night}-${step}-${who}`;
   return <StepCtx.Provider value={{ night, step, key, base: key, phone, setPhone }}>{children}</StepCtx.Provider>;
 }
@@ -361,20 +389,35 @@ export function SendLine({ ns, what }: { ns: number[]; what: ReactNode }) {
   const changed = !!p && ns.some((n) => p.changed.includes(n));
   const sent = !!p && ns.length > 0 && ns.every((n) => p.sent.includes(n));
   const seen = !!p && ns.length > 0 && ns.every((n) => p.seen.includes(n));
+  const read = !!p && ns.length > 0 && ns.every((n) => p.read.includes(n));
   return (
     <>
       {changed
         ? `${names(ns)} 手机上那条和现在要给的不一样了，点「改了：重新发给 ${names(ns)}」：`
         : seen
           ? `${names(ns)} 关房间之前已经在手机上看过了，不用再叫醒他，直接点「完成，下一步」。`
+          : read
+            ? `${names(ns)} 已经在手机上看完了，直接点「完成，下一步」。`
           : sent
           ? `已经发给 ${names(ns)}：`
           : p?.unready
             ? `先在上面选好给 ${names(ns)} 什么，底部按钮会变成「发给 ${names(ns)}」。`
             : `点「发给 ${names(ns)}」：`}
       {/* 还没选好时不预告他手机上会显示什么 */}
-      {!p?.unready && !seen && what}
+      {!p?.unready && !seen && !read && what}
     </>
+  );
+}
+
+/** 关了房间、改成当面给的信息和他手机上看过的不一样：提醒说书人当面说清以哪条为准 */
+export function StaleNote() {
+  const p = useContext(StepCtx)?.phone;
+  if (!p?.stale.length) return null;
+  const who = names(p.stale);
+  return (
+    <p className="card card-warn">
+      {who} 关房间之前在手机上看过这一步的另一条信息。当面给的时候小声告诉他：「刚才手机上那条不算，以现在这个为准。」
+    </p>
   );
 }
 

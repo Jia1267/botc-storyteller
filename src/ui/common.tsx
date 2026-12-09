@@ -81,6 +81,8 @@ export const useUi = () => useContext(UiCtx);
 
 /** 新的一屏至少停 1 秒才接受底部按钮的点击：连点时第二下不会把下一步也点掉 */
 export const MIN_PAGE_MS = 1000;
+/** 大字卡出来后多久才能点"看完了" */
+const CARD_MS = 400;
 
 export function BottomBar({ children, wide }: { children: ReactNode; wide?: boolean }) {
   const [ready, setReady] = useState(false);
@@ -549,10 +551,11 @@ export function seatMarks(s: GameState, n: number): Mark[] {
 /** quiet：玩家自己手机上看（夜里大家睁着眼），用不显眼、不分阵营颜色的样式 */
 export function ShowCard({ c, onDone, quiet = false }: { c: CardContent; onDone: () => void; quiet?: boolean }) {
   useModalCount('card');
-  // 卡片也至少停 1 秒：连点"给他看"时第二下不会直接点到"看完了"
+  // 卡片出来后稍停一下：连点"给他看"（两下间隔不到半秒）时第二下不会直接点到"看完了"；
+  // 停太久真人点了会没反应，所以只停 0.4 秒
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => setReady(true), MIN_PAGE_MS);
+    const t = setTimeout(() => setReady(true), CARD_MS);
     return () => clearTimeout(t);
   }, []);
   // 带阵营的身份卡：上面一个阵营徽记，背景一点阵营色的光

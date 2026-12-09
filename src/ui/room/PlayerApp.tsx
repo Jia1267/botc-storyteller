@@ -104,7 +104,7 @@ export default function PlayerApp({ code }: { code: string }) {
       <div className="stack">
         <p className="card card-warn">
           {inGame.current
-            ? `说书人关掉了房间 ${code}：这一局还没结束，接下来改成当面进行。放下手机，看说书人，等他叫你。`
+            ? `说书人关掉了房间 ${code}：这一局还没结束，接下来改成当面进行。放下手机：夜里低着头或闭着眼，等说书人轻拍你；白天听说书人的。`
             : `说书人在游戏中关掉了房间 ${code}，这一局后面改成了当面进行。还在玩的话，听说书人的；已经打完了就不用管这一页。`}
         </p>
         {live && (

@@ -34,7 +34,7 @@ import { GrimoirePanel, spyRows } from './Grimoire';
 import { Icon } from './icons';
 import { KlutzPrompt, MoonchildPrompt, PixiePrompt, promptPending } from './Prompts';
 import { useRoom } from './room/hostRoom';
-import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepProvider, StepScope, useStepState } from './room/nightRoom';
+import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StaleNote, StepProvider, StepScope, useStepState } from './room/nightRoom';
 
 interface StepProps {
   g: Game;
@@ -90,7 +90,10 @@ export function NightScreen({ g }: { g: Game }) {
             <p className="dim">正在读取房间 {room.code}，看这一步要不要发到手机上…</p>
           )
         ) : (
-          <SlotBody g={g} s={s} slot={eff} actor={actor} />
+          <>
+            <StaleNote />
+            <SlotBody g={g} s={s} slot={eff} actor={actor} />
+          </>
         )}
       </div>
       </StepProvider>
