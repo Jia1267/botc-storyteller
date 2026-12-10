@@ -72,9 +72,15 @@ export interface HostRoom {
   /** 夜里发一条消息（同一个 id 再发就是覆盖）；fix = 改了他看过的信息又重发 */
   /** 发消息。内容改过、旧的已经到过他手机：标"以这条为准"（以后重发也一直标着），并记进复盘 */
   send(n: number, id: string, body: MsgBody): Promise<void>;
-  /** 这一步改成当面处理的座位（他手机不行）：换一步自动清空 */
-  offline: number[];
-  setOffline(ns: number[]): void;
+  /** 改成当面处理的座位（整局有效，撤销也不收回） */
+  face: number[];
+  setFace(ns: number[]): void;
+  /** n 号这局走手机：房间开着、在游戏中、他坐着、身份已经发到他手机上、没改成当面 */
+  phone(n: number): boolean;
+  /** 游戏中刚用手机坐进来、身份还没给他的座位：说书人确认是本人以后才发 */
+  pending: number[];
+  /** 确认是本人：把身份发到他手机上 */
+  admit(n: number): Promise<void>;
   unsend(n: number, id: string): Promise<void>;
   /** 他手机上"看我的角色"换成新角色（红唇女郎接任、小恶魔传刀） */
   setRole(n: number, card: CardContent): Promise<void>;
@@ -90,7 +96,10 @@ export const useRoom = () => useContext(RoomCtx)!;
 type GamePhase = 'setup' | 'deal' | 'night' | 'day' | 'end';
 const roomPhase = (p: GamePhase): RoomMeta['phase'] => (p === 'setup' ? 'lobby' : p === 'end' ? 'end' : 'game');
 
-export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, table, onCorrect, children }: {
+export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, table, onCorrect, face = [], onFace, children }: {
+  /** 改成当面处理的座位（存在游戏里） */
+  face?: number[];
+  onFace?: (ns: number[]) => void;
   /** 他看过的信息被改掉了：记进复盘（先发了什么、后来改成什么） */
   onCorrect?: (n: number, before: MsgBody, after: MsgBody) => void;
   seatNs: number[];
@@ -117,7 +126,6 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
   const [acks, setAcks] = useState<Acks | null>(null);
   const [msgs, setMsgs] = useState<Record<string, Record<string, RoomMsg>> | null>(null);
   const [hasRole, setHasRole] = useState<Record<string, boolean>>({});
-  const [offline, setOffline] = useState<number[]>([]);
   const [online, setOnline] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -234,18 +242,20 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
     loadApi().then((api) => api.setMetaKey(code, 'table', table).catch((e) => setErr(api.roomError(e))));
   }, [code, meta, tableKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 有人被"空出"后又坐回来（或者换了一个人坐）：角色卡自动补上
+  // 游戏中有人坐进一个还没有身份的座位（被"空出"后坐回来、换了一个人坐、原来没用手机的座位）：
+  // 真人说书人局要说书人确认是本人才发身份（不然谁都能扫码坐进去看别人的角色）；AI 局没有说书人，直接补上
   const latestCorrect = useRef(onCorrect);
   latestCorrect.current = onCorrect;
   const latestCards = useRef(roleCards);
   latestCards.current = roleCards;
+  const missing = code && msgs && meta?.phase === 'game' && roleCards ? Object.keys(seats).filter((n) => !hasRole[n] && roleCards[Number(n)]).map(Number) : [];
+  const missKey = missing.join();
   useEffect(() => {
     const cards = latestCards.current;
-    if (!code || !msgs || meta?.phase !== 'game' || !cards) return;
-    const missing = Object.keys(seats).filter((n) => !hasRole[n] && cards[Number(n)]);
-    if (!missing.length) return;
-    loadApi().then((api) => Promise.all(missing.map((n) => api.setRoleCard(code, Number(n), cards[Number(n)]))).catch(() => {}));
-  }, [code, msgs, hasRole, seats, meta?.phase]);
+    if (!ai || !code || !cards || !missKey) return;
+    loadApi().then((api) => Promise.all(missKey.split(',').map((n) => api.setRoleCard(code, Number(n), cards[Number(n)]))).catch(() => {}));
+  }, [ai, code, missKey]);
+  const pending = !ai && (phase === 'night' || phase === 'day') ? missing : [];
 
   // 结束后：数 MVP 票，只公开票数（已经点了新开一局就不再写：那时正在清上一局，写回去会给玩家留下残缺的复盘）
   useEffect(() => {
@@ -273,8 +283,19 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       markShown: (n) => {
         if (code) save({ ...saved, code, shown: [...new Set([...(saved?.shown ?? []), n])] });
       },
-      offline,
-      setOffline,
+      face,
+      setFace: (ns) => onFace?.([...new Set(ns)].sort((a, b) => a - b)),
+      phone: (n) => !!code && meta?.phase === 'game' && !!seats[n] && !!hasRole[n] && !face.includes(n),
+      pending,
+      admit: async (n) => {
+        const card = latestCards.current?.[n];
+        if (!code || !card) throw new Error('no card');
+        const api = await loadApi();
+        await api.setRoleCard(code, n, card).catch((e) => {
+          setErr(api.roomError(e));
+          throw e;
+        });
+      },
       open: async () => {
         setBusy(true);
         setErr(null);
@@ -346,7 +367,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
         await api.setAi(code, ai).catch((e) => setErr(api.roomError(e)));
       },
     }),
-    [code, meta, rawMeta, seats, seatsIn, acks, msgs, online, err, busy, saved, seatNs, title, save, offline],
+    [code, meta, rawMeta, seats, seatsIn, acks, msgs, online, err, busy, saved, seatNs, title, save, face, onFace, hasRole, pending.join()], // eslint-disable-line react-hooks/exhaustive-deps
   );
   return <RoomCtx.Provider value={value}>{children}</RoomCtx.Provider>;
 }
@@ -480,20 +501,35 @@ export function RoomSheet({ seatNs, onClose }: { seatNs: number[]; onClose: () =
         ) : (
           <>
             {/* 游戏中不用再讲怎么数座位：只看谁在线 */}
-            <p className="dim">{started ? '绿点是在线，灰点是手机断线。没用手机的人当面处理。' : SEAT_TIP}</p>
+            <p className="dim">{started ? '绿点是在线，灰点是手机断线。没用手机、改成当面的人夜里轻拍叫醒。' : SEAT_TIP}</p>
             <SeatList seatNs={list} />
           </>
         )}
-        <ConfirmButton
-          label="关闭房间"
-          confirmLabel={inGame ? '再点一次：关闭房间，这局剩下的改成当面进行' : '再点一次：关闭房间，所有玩家退出'}
-          onConfirm={() =>
-            room.close().then(() => {
-              onClose();
-              ui.toast(inGame ? '房间已关：接下来全部当面进行，玩家手机上还能看自己的角色' : '房间已关');
-            })
-          }
-        />
+        {/* 游戏中不关房间（复盘要发到手机上）：不想用手机了就全部改成当面，打完以后再关 */}
+        {inGame ? (
+          list.some((n) => room.seats[n] && !room.face.includes(n)) && (
+            <ConfirmButton
+              label="所有人改成当面"
+              confirmLabel="再点一次：这局剩下的全部当面进行"
+              onConfirm={() => {
+                room.setFace([...room.face, ...list]);
+                onClose();
+                ui.toast('这局剩下的全部当面进行：夜里一个一个轻拍叫醒。打完以后复盘照样发到手机上');
+              }}
+            />
+          )
+        ) : (
+          <ConfirmButton
+            label="关闭房间"
+            confirmLabel="再点一次：关闭房间，所有玩家退出"
+            onConfirm={() =>
+              room.close().then(() => {
+                onClose();
+                ui.toast('房间已关');
+              })
+            }
+          />
+        )}
       </div>
     </Sheet>
   );
@@ -510,9 +546,14 @@ function SeatList({ seatNs, status }: { seatNs: number[]; status?: (n: number) =
             <span style={{ width: 10, height: 10, borderRadius: 5, flex: 'none', background: x ? (x.online ? 'var(--good)' : 'var(--text-3)') : 'transparent', border: '1px solid var(--text-3)' }} />
             <span className="grow">
               {seatLabel(n)} {x ? x.name || '' : <span className="dim">{room.meta && room.meta.phase !== 'lobby' ? '没用手机（当面）' : '没人'}</span>}
-              {x && <span className="dim">{x.online ? ' · 在线' : ' · 断线'}</span>}
+              {x && <span className="dim">{room.meta?.phase === 'game' && room.face.includes(n) ? ' · 改成当面了' : x.online ? ' · 在线' : ' · 断线'}</span>}
             </span>
             {status?.(n)}
+            {x && !status && room.meta?.phase === 'game' && (
+              <button className="btn btn-ghost btn-sm" onClick={() => room.setFace(room.face.includes(n) ? room.face.filter((y) => y !== n) : [...room.face, n])}>
+                {room.face.includes(n) ? '改回手机' : '改成当面'}
+              </button>
+            )}
             {/* 游戏结束了，空出座位没有用 */}
             {x && !status && room.meta?.phase !== 'end' &&
               (room.meta?.phase === 'game' ? (
@@ -600,5 +641,37 @@ export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
         </button>
       </BottomBar>
     </main>
+  );
+}
+
+/** 游戏中有人刚用手机坐进来：确认是本人再把身份发给他 */
+export function RoomJoinAlert() {
+  const room = useRoom();
+  const ui = useUi();
+  if (!room.pending.length) return null;
+  return (
+    <div className="stack" style={{ gap: 8, padding: '8px 16px' }}>
+      {room.pending.map((n) => (
+        <div key={n} className="card card-warn stack" style={{ gap: 8 }}>
+          <p>
+            {seatLabel(n)} 刚用手机坐进了房间{room.seats[n]?.name ? `（${room.seats[n].name}）` : ''}。确认是 {seatLabel(n)} 本人，再把他的身份发到这台手机上。
+          </p>
+          <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+            <button
+              className="btn btn-primary grow"
+              onClick={() =>
+                room.admit(n).then(
+                  () => ui.toast(`已把身份发到 ${seatLabel(n)} 手机上`),
+                  () => ui.toast(`没发出去：看看网络，再点一次`),
+                )
+              }
+            >
+              是他本人：发身份
+            </button>
+            <ConfirmButton className="btn btn-ghost grow" label="不是：让他离座" confirmLabel="再点一次：让他离座" onConfirm={() => room.free(n)} />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

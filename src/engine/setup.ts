@@ -722,10 +722,10 @@ export function refreshSetup(s: GameState, rng: Rng) {
     s.alchemistPicked = false;
     s.alchemistAbility = alchemistAbilityFor(scriptOf(s), s.drunkFake === 'alchemist' ? [...roles, 'alchemist'] : roles);
   }
-  // 疯子看到在场的恶魔；小怪宝时给他看涡流
+  // 疯子看到在场的恶魔；小怪宝时给他看剧本上别的恶魔（没有就小恶魔）
   s.lunaticFake = inPlay(s, 'lunatic')
     ? lilMonsta(s)
-      ? 'vortox'
+      ? (scriptRolesOf(s, 'demon').find((r) => r !== 'lilmonsta') ?? 'imp')
       : s.demonChar && ROLES[s.demonChar].team === 'demon'
         ? s.demonChar
         : (scriptRolesOf(s, 'demon')[0] ?? 'imp')
@@ -968,6 +968,7 @@ export function redHerringChoices(s: GameState, rng: Rng): Choice<number>[] {
 
 export function startDeal(s: GameState) {
   s.phase = 'deal';
+  s.startedAt = Date.now();
   s.dealIndex = 0;
   const lines = [`开局：${scriptOf(s).name}，${s.count} 人。${s.seats.map((x) => `${seatName(x.n)}${roleName(x.role)}`).join('、')}`];
   if (lilMonsta(s)) lines.push('恶魔是小怪宝（无人扮演，每晚由爪牙照看）');

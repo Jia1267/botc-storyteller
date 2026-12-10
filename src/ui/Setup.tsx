@@ -906,7 +906,8 @@ function RedHerringEdit({ g, onClose }: { g: Game; onClose: () => void }) {
   const choices = useMemo(() => redHerringChoices(s, stepRng(s)), [s]);
   const rec = useMemo(() => recommend(choices, balance(s).score, stepRng(s, 1)), [choices, s]);
   const [sel, setSel] = useState(() => choices.findIndex((c) => c.value === s.redHerring));
-  const evilSeats = s.seats.filter((x) => isEvilTeam(ROLES[x.role].team)).map((x) => x.n);
+  // 被变成邪恶的镇民（例如赏金猎人）也不能当干扰项
+  const evilSeats = s.seats.filter((x) => isEvilTeam(ROLES[x.role].team) || isEvil(x)).map((x) => x.n);
   return (
     <Sheet title="占卜的干扰项" onClose={onClose}>
       <ChoicePanel

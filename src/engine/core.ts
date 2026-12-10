@@ -215,7 +215,7 @@ export function philoDrunk(s: GameState, n: number): boolean {
 /** 涡流活着且没中毒：镇民能力只给假信息 */
 export function vortoxActive(s: GameState): boolean {
   const v = s.seats.find((x) => x.alive && x.role === 'vortox');
-  return !!v && !isPoisoned(s, v.n);
+  return !!v && !malfunction(s, v.n);
 }
 
 /** 这条信息必须是假的：涡流在场，且这是镇民能力 */

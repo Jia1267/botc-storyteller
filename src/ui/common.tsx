@@ -1,4 +1,4 @@
-import { createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ROLES, TEAM_NAME, isEvilTeam, isPuppet, roleName, type Team } from '../engine/roles';
 import { balance, leanTag, whyPrefix, type Choice } from '../engine/balance';
@@ -140,26 +140,8 @@ export function SayBox({ lines, title = '你要说' }: { lines: string[]; title?
   );
 }
 
-/** "轻拍 X 的肩膀，让他睁眼。"（DoBox 认得这一条，好把"手机上那条不算"接在它后面） */
-export function WakeLine({ who }: { who: ReactNode }) {
-  return (
-    <>
-      轻拍 <b>{who}</b> 的肩膀，让他睁眼。
-    </>
-  );
-}
-
-/** 这一步要当面重给（他关房前在手机上看过另一条）：叫醒他以后先说这一句 */
-export const DoLeadCtx = createContext<{ who: string } | null>(null);
-
 export function DoBox({ items, title = '你要做' }: { items: ReactNode[]; title?: string }) {
-  const lead = useContext(DoLeadCtx);
-  let xs = items.filter(Boolean);
-  if (lead && title === '你要做') {
-    const tell = <>小声告诉他「刚才手机上那条不算，以现在这个为准」（他关房间之前在手机上看过这一步的另一条信息）。</>;
-    const i = xs.findIndex((x) => isValidElement(x) && x.type === WakeLine);
-    xs = i >= 0 ? [...xs.slice(0, i + 1), tell, ...xs.slice(i + 1)] : [<WakeLine who={lead.who} />, tell, ...xs];
-  }
+  const xs = items.filter(Boolean);
   if (!xs.length) return null;
   return (
     <div className="do">
@@ -254,10 +236,14 @@ export function useEscape(onClose: () => void, box: RefObject<HTMLElement | null
   }, [box]);
 }
 
-/** 这一步正在等玩家在手机上选人：说书人这边的选人格子先锁住，值是给说书人看的说明 */
-/** 说书人亲手点了选人格子（手机上填进来的不算）：手机那一行要改说"你改过了" */
-export const PickEditCtx = createContext<(() => void) | null>(null);
-export const PickLockCtx = createContext<string | null>(null);
+/**
+ * 这一步里玩家在手机上的选择：
+ * wait —— 正在等他选，说书人这边所有选人格子先锁住（值是说明）；
+ * answered —— 他选好了：填着他选的人的那块格子锁住（他的选择说书人不能改，要换就让他重选）
+ */
+export type PickLock = { wait: string | null; answered: { seats: number[]; text: string }[] };
+export const PickLockCtx = createContext<PickLock | null>(null);
+const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 /** 两次点击才生效的危险按钮 */
 export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn btn-danger btn-block', ariaLabel }: { label: string; confirmLabel: string; onConfirm: () => void; className?: string; ariaLabel?: string }) {
@@ -303,11 +289,10 @@ export function SeatPicker({
   table?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const lock = useContext(PickLockCtx);
-  const onEdit = useContext(PickEditCtx);
+  const locks = useContext(PickLockCtx);
+  const lock = locks?.wait ?? locks?.answered.find((a) => sameSet(a.seats, selected))?.text ?? null;
   const pick = (v: number[]) => {
     onChange(v);
-    onEdit?.();
     if (v.length === max) setEditing(false);
   };
   const tap = (n: number) => {
@@ -334,9 +319,13 @@ export function SeatPicker({
         <span>
           {collapse} <b>{selected.map(seatName).join('、')}</b>
         </span>
-        <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>
-          改
-        </button>
+        {lock ? (
+          <span className="dim">{lock}</span>
+        ) : (
+          <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>
+            改
+          </button>
+        )}
       </div>
     );
   return (
@@ -364,15 +353,18 @@ export function SeatPicker({
 }
 
 /** 两个选项二选一（他要用 / 他不用 之类），两栏等宽 */
-export function TwoChoice({ value, onChange, yes, no, label }: { value: boolean | null; onChange: (v: boolean) => void; yes: string; no: string; label?: string }) {
+export function TwoChoice({ value, onChange, yes, no, label, locked }: { value: boolean | null; onChange: (v: boolean) => void; yes: string; no: string; label?: string; /** 这是玩家在手机上的选择：只读，写明原因 */ locked?: string | null }) {
   return (
-    <div className="seg two" role="radiogroup" aria-label={label}>
-      <button role="radio" aria-checked={value === true} className={value === true ? 'on' : ''} onClick={() => onChange(true)}>
-        {yes}
-      </button>
-      <button role="radio" aria-checked={value === false} className={value === false ? 'on' : ''} onClick={() => onChange(false)}>
-        {no}
-      </button>
+    <div className="stack" style={{ gap: 6 }}>
+      {locked && <div className="dim">{locked}</div>}
+      <div className="seg two" role="radiogroup" aria-label={label}>
+        <button role="radio" aria-checked={value === true} className={value === true ? 'on' : ''} disabled={!!locked} onClick={() => onChange(true)}>
+          {yes}
+        </button>
+        <button role="radio" aria-checked={value === false} className={value === false ? 'on' : ''} disabled={!!locked} onClick={() => onChange(false)}>
+          {no}
+        </button>
+      </div>
     </div>
   );
 }

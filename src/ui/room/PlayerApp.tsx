@@ -212,7 +212,7 @@ function PickSeat({ code, uid, meta, seats, stray, kicked }: { code: string; uid
       <h2 style={{ margin: 0 }}>你坐在几号？</h2>
       {kicked !== null && (
         <p className="card card-warn">
-          说书人把你从 {seatLabel(kicked)}移开了（可能是你的手机断线太久）。如果你还坐 {seatLabel(kicked)}，再点一下它坐回去，你的角色会自动回来。
+          说书人把你从 {seatLabel(kicked)}移开了（可能是你的手机断线太久）。如果你还坐 {seatLabel(kicked)}，再点一下它坐回去，说书人确认是你以后角色会回来。
         </p>
       )}
       <p className="muted">
@@ -246,6 +246,7 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
   const [role, setRole] = useState<CardContent | undefined>();
   const [end, setEnd] = useState<EndInfo | undefined>();
   const [msgs, setMsgs] = useState<RoomMsg[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [seen, setSeen] = useState<string[]>(() => loadSeen(code, seat));
   const [showRole, setShowRole] = useState(false);
   const [showScript, setShowScript] = useState(false);
@@ -265,6 +266,7 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
         code,
         seat,
         (p) => {
+          setLoaded(true);
           setRole(p.role);
           setEnd(p.end);
           const ms = sortMsgs(p.msgs);
@@ -293,20 +295,29 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
     });
   // 进白天了还没点的"今晚你没有行动"直接收起（当成看过了，下一夜也不会再弹）：说书人不用等他点完
   const isIdle = (m: RoomMsg) => /^N\d+-idle-/.test(m.id);
-  // "这一步说书人会当面处理"只是通知：说书人后来又发了消息、或者天亮/入夜了，就自动收起，不挡住后面的消息
-  const noteOld = (m: RoomMsg) => /^H\d+-/.test(m.id) && (/^H\d+-(night|day)-/.exec(m.id)?.[1] !== meta.time || msgs.some((o) => o.sentAt > m.sentAt));
-  const staleIdle = msgs.filter((m) => !seen.includes(msgKey(m)) && ((meta.time === 'day' && isIdle(m)) || noteOld(m))).map(msgKey);
+  const staleIdle = msgs.filter((m) => !seen.includes(msgKey(m)) && meta.time === 'day' && isIdle(m)).map(msgKey);
   useEffect(() => {
     if (staleIdle.length) markSeen(staleIdle);
   }, [staleIdle.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 一条一条看：看完的在本机藏起来（记在本机，刷新也不再弹）
   const next = msgs.find((m) => !seen.includes(msgKey(m)) && !staleIdle.includes(msgKey(m)));
-  // 他在手机上选好、送到了：回到等待页时说一声"已经发给说书人了"，有新消息或天亮就不再显示
-  const [sent, setSent] = useState(false);
+  // 他在手机上选好、送到了：回到等待页时说一声"已经发给说书人了"。记的是答的哪一条（刷新也还在），
+  // 只在它还是最新一条、还是夜里时显示；天亮就忘掉
+  const sentKey = `botc-room-sent-${code}-${seat}`;
+  const [sentId, setSentId] = useState(() => sessionStorage.getItem(sentKey) ?? '');
+  const markSent = (k: string) => {
+    sessionStorage.setItem(sentKey, k);
+    setSentId(k);
+  };
   useEffect(() => {
-    if (next || meta.time !== 'night') setSent(false);
-  }, [next, meta.time]);
+    if (meta.time !== 'night') {
+      sessionStorage.removeItem(sentKey);
+      setSentId('');
+    }
+  }, [meta.time, sentKey]);
+  const lastMsg = msgs.reduce<RoomMsg | null>((a, m) => (!a || m.sentAt > a.sentAt ? m : a), null);
+  const sent = !next && meta.time === 'night' && !!sentId && !!lastMsg && msgKey(lastMsg) === sentId;
   const finish = (m: RoomMsg, send: Promise<unknown>) => {
     markSeen([msgKey(m)]);
     send.catch((e) => setErr(roomError(e)));
@@ -325,7 +336,7 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
         onList={onList}
       />
     );
-  if (next?.ask) return <PickCard key={msgKey(next)} m={next} me={seat} seats={seats} onPick={(ans) => finish(next, answerPick(code, seat, next.id, ans).then(() => setSent(true)))} />;
+  if (next?.ask) return <PickCard key={msgKey(next)} m={next} me={seat} seats={seats} onPick={(ans) => finish(next, answerPick(code, seat, next.id, ans).then(() => markSent(msgKey(next))))} />;
   if (next)
     return (
       <ShowCard
@@ -362,6 +373,7 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
                 : '有消息会自动弹出来。看完点"看完了"。'}
       </p>
       {sent && <p className="card">你选的已经发给说书人了。</p>}
+      {loaded && !role && !meta.ai && meta.phase === 'game' && <p className="card card-warn">游戏已经开始了：等说书人确认是你本人坐在 {seatLabel(seat)}，你的身份会自动出现在这里。</p>}
       {meta.phase === 'game' && <SeatRing order={order} alive={alive} ghost={meta.ai?.ghost} me={seat} seats={seats} />}
       {pubLog && meta.phase === 'game' && (
         <button className="btn btn-ghost btn-sm" onClick={() => setShowLog(true)}>

@@ -1,3 +1,4 @@
+import { NewVersionBar } from './ui/NewVersion';
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { currentSlot, slotActor } from './engine/flow';
 import { circleOrder, scriptOf, seatName } from './engine/core';
@@ -11,7 +12,7 @@ import { ConfirmButton, Sheet, ShowCard, TableCtx, UiCtx, useTableState, type Ca
 import { DayScreen } from './ui/Day';
 import { DealPhase } from './ui/Deal';
 import { dealCard } from './ui/dealCard';
-import { RoomProvider, RoomSheet, useRoom } from './ui/room/hostRoom';
+import { RoomJoinAlert, RoomProvider, RoomSheet, useRoom } from './ui/room/hostRoom';
 import { PublicLog } from './ui/room/PlayerInfo';
 import { EndScreen, LogView, Overlay, RolesRef, RulesSpeech, ScriptSheet } from './ui/End';
 import { GrimoirePanel, SpyView, phaseText } from './ui/Grimoire';
@@ -137,7 +138,7 @@ export default function App() {
   else screen = <EndScreen g={g} />;
 
   return (
-    <RoomProvider seatNs={seatNs} title={scriptOf(s).name} phase={s.phase} roleCards={roleCards} script={script} table={ring} onCorrect={onCorrect}>
+    <RoomProvider seatNs={seatNs} title={scriptOf(s).name} phase={s.phase} roleCards={roleCards} script={script} table={ring} onCorrect={onCorrect} face={s.face} onFace={(ns) => g.pin((st) => void (st.face = ns))}>
     <UiCtx.Provider value={ui}>
       <TableCtx.Provider value={table}>
       <TimerCtx.Provider value={timer}>
@@ -182,6 +183,8 @@ export default function App() {
             </button>
             {prog && <MiniGrimoire s={s} onOpen={() => setPanel('grimoire')} />}
           </header>
+          <RoomJoinAlert />
+          {s.phase === 'setup' && <NewVersionBar />}
           {screen}
         </div>
 
@@ -261,7 +264,7 @@ function RoomMenuItem({ onOpen }: { onOpen: () => void }) {
   if (!room.code) return null;
   return (
     <button className="btn btn-ghost btn-block" onClick={onOpen}>
-      房间 {room.code}（二维码、谁在线、关闭房间）
+      房间 {room.code}（二维码、谁在线、{room.meta?.phase === 'game' ? '改成当面' : '关闭房间'}）
     </button>
   );
 }

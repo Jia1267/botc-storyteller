@@ -7,8 +7,8 @@ import type { EndInfo, SeatInfo } from './room/protocol';
 /** 最多留多少局（满了删最旧的） */
 export const ARCHIVE_MAX = 50;
 
-/** 同一局的标记：剧本 + 每个座位开局时的角色（撤销回去再结束一次，算同一局） */
-export const gameKey = (s: GameState) => `${s.script}|${s.seats.map((x) => `${x.n}:${x.startRole}`).join(',')}`;
+/** 同一局的标记：剧本 + 每个座位开局时的角色 + 开始发身份的时间（撤销回去再结束一次，算同一局） */
+export const gameKey = (s: GameState) => `${s.script}|${s.seats.map((x) => `${x.n}:${x.startRole}`).join(',')}${s.startedAt ? `|${s.startedAt}` : ''}`;
 
 /* ---------------- 说书人：我带过的局 ---------------- */
 

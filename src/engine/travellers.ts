@@ -35,8 +35,9 @@ export function removeTravellerAtSetup(s: GameState, n: number) {
   for (const x of s.seats) if (x.traveller) remap[x.n] = TRAVELLER_BASE + ++k;
   for (const x of s.seats) {
     if (!x.traveller) continue;
-    if (remap[x.traveller.after]) x.traveller.after = remap[x.traveller.after];
+    // 先看挨着的是不是被删的那个，再换新号（不然换完的新号可能正好等于被删的号）
     if (x.traveller.after === n) x.traveller.after = s.count;
+    else if (remap[x.traveller.after]) x.traveller.after = remap[x.traveller.after];
     x.n = remap[x.n];
   }
 }

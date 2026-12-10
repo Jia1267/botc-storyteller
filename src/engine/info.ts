@@ -959,22 +959,26 @@ export function clockmakerCount(s: GameState, spyMinion = true, recluse: 'none' 
 export function clockmakerChoices(s: GameState, actorN: number): Choice<number>[] {
   const base = clockmakerCount(s);
   const max = Math.max(1, Math.floor(circleOrder(s).length / 2));
+  // 间谍、陌客、要糖小孩被"当成"别的时的数字：按规则也算真话
+  const alt = new Map<number, string>();
+  if (s.seats.some((x) => x.role === 'spy')) alt.set(clockmakerCount(s, false), '间谍不算爪牙（规则允许）');
+  if (s.seats.some((x) => x.role === 'recluse')) {
+    alt.set(clockmakerCount(s, true, 'minion'), '陌客被当成爪牙（规则允许）');
+    alt.set(clockmakerCount(s, true, 'demon'), '陌客被当成恶魔（规则允许）');
+  }
+  const tt = s.seats.find((x) => x.role === 'trickortreat');
+  const tl = tt && lookEvil(s, tt);
+  if (tl?.as) alt.set(clockmakerCount(s, true, teamOf(tl.as) === 'demon' ? 'demon' : 'minion', 'trickortreat'), `要糖小孩被当成【${roleName(tl.as)}】（规则允许）`);
+  alt.delete(base);
   if (!malfunction(s, actorN) && !mustLie(s, 'clockmaker')) {
-    const alt = new Map<number, string>();
-    if (s.seats.some((x) => x.role === 'spy')) alt.set(clockmakerCount(s, false), '间谍不算爪牙（规则允许）');
-    if (s.seats.some((x) => x.role === 'recluse')) {
-      alt.set(clockmakerCount(s, true, 'minion'), '陌客被当成爪牙（规则允许）');
-      alt.set(clockmakerCount(s, true, 'demon'), '陌客被当成恶魔（规则允许）');
-    }
-    const tt = s.seats.find((x) => x.role === 'trickortreat');
-    const tl = tt && lookEvil(s, tt);
-    if (tl?.as) alt.set(clockmakerCount(s, true, teamOf(tl.as) === 'demon' ? 'demon' : 'minion', 'trickortreat'), `要糖小孩被当成【${roleName(tl.as)}】（规则允许）`);
-    alt.delete(base);
     const out: Choice<number>[] = [{ key: `n${base}`, label: `比 ${base}`, value: base, lean: alt.size ? 1 : 0, truth: true, standard: !alt.size, reason: '真实答案。' }];
     for (const [n, why] of alt) out.push({ key: `n${n}`, label: `比 ${n}`, value: n, lean: -1, truth: true, twist: true, reason: `${why}，帮邪恶。` });
     return out;
   }
-  return countChoices(s, 'clockmaker', actorN, base, max);
+  // 涡流在场只能给假的：按规则算真话的数字不能给；只是中毒时，它们标成真话
+  return countChoices(s, 'clockmaker', actorN, base, max)
+    .filter((c) => !(alt.has(c.value) && mustLie(s, 'clockmaker')))
+    .map((c) => (alt.has(c.value) ? { ...c, truth: true, twist: true, reason: `${alt.get(c.value)}，按规则也算真话。` } : c));
 }
 
 /** 数学家：从天亮到现在有几名玩家的能力没正常生效（他自己不算） */
@@ -1269,7 +1273,6 @@ export const SEATS_COUNT: Record<SeatsKind, number> = { steward: 1, knight: 2, n
 /** 说书人手动指的人：真信息、规则允许的误导，还是假信息 */
 export function seatsVerdict(s: GameState, kind: SeatsKind, seats: number[]): Verdict {
   const xs = seats.map((n) => seatOf(s, n));
-  const spyOrRecluse = xs.some((x) => x.role === 'spy' || !!lookEvil(s, x));
   switch (kind) {
     case 'steward':
       return !isEvil(xs[0]) ? 'true' : xs[0].role === 'spy' ? 'twist' : 'false';
@@ -1278,7 +1281,10 @@ export function seatsVerdict(s: GameState, kind: SeatsKind, seats: number[]): Ve
     case 'noble': {
       const evil = xs.filter((x) => isEvil(x)).length;
       if (evil === 1) return 'true';
-      return spyOrRecluse ? 'twist' : 'false';
+      // 间谍可以被当成善良（少一个）、陌客等可以被当成邪恶（多一个）：能凑成正好 1 个才算合规
+      const lo = evil - xs.filter((x) => x.role === 'spy').length;
+      const hi = evil + xs.filter((x) => !!lookEvil(s, x)).length;
+      return lo <= 1 && 1 <= hi ? 'twist' : 'false';
     }
     case 'choirboy':
       return xs.some((x) => isDemonSeat(s, x.n)) ? 'true' : 'false';
@@ -1322,7 +1328,7 @@ export function puzzleShowChoices(s: GameState, puzzleN: number, guess: number, 
 export function viChoices(s: GameState, actorN: number, target: number): Choice<boolean>[] {
   const x = seatOf(s, target);
   const evil = isEvil(x) || s.fauxPaw === target;
-  const twistable = x.role === 'spy' || x.role === 'recluse';
+  const twistable = x.role === 'spy' || !!lookEvil(s, x);
   const mk = (e: boolean, lean: number, reason: string, truth: boolean, extra: Partial<Choice<boolean>> = {}): Choice<boolean> => ({
     key: e ? 'evil' : 'good', label: e ? '拇指向下：邪恶' : '拇指向上：善良', value: e, lean, reason, truth, ...extra,
   });

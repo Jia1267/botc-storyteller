@@ -1705,20 +1705,22 @@ function resolveImp(s: GameState, p: { target: number; bounce?: number; starpass
     addLog(s, 'night', pv.reason);
     return;
   }
+  // 用 demonKill：孙子被恶魔杀死时祖母也死
   if (pv.kind === 'kill') {
-    kill(s, roninRedirect(s, p.target), 'night', '被恶魔杀死');
+    demonKill(s, p.target);
     return;
   }
   if (pv.kind === 'mayor') {
     const victim = p.bounce ?? p.target;
-    kill(s, victim, 'night', victim === p.target ? '被恶魔杀死' : `替镇长（${seatName(p.target)}）死亡`);
+    demonKill(s, victim, victim === p.target ? '被恶魔杀死' : `替镇长（${seatName(p.target)}）死亡`);
     if (victim !== p.target) addLog(s, 'night', `镇长被攻击，改由 ${seatLabel(s, victim)} 死亡`);
     return;
   }
   // 自杀：先看红唇女郎能不能接任（按恶魔死前的存活人数算）
   const sw = scarletCanTakeOver(s);
   const demonRole = imp.role;
-  kill(s, imp.n, 'night', '恶魔自杀');
+  // 没死成（例如被茶艺师保护）：恶魔还是他，不传位
+  if (!kill(s, imp.n, 'night', '恶魔自杀')) return;
   if (pv.kind === 'suicide') {
     checkWin(s, 'night');
     return;
@@ -1807,8 +1809,10 @@ export interface NomRow {
  */
 export function nomResults(s: GameState): { rows: NomRow[]; block: number | null; top: number } {
   const rows: NomRow[] = [];
+  // 屠夫再提名：之前的提名已经处决过了，只比再提名的（票数够一半就行）
+  const from = s.butcherDay === s.night ? (s.butcherFrom ?? 0) : 0;
   s.noms.forEach((x, i) => {
-    if (x.day === s.night) rows.push({ i, seat: x.seat, votes: x.votes, need: x.need, result: 'short' });
+    if (x.day === s.night && i >= from) rows.push({ i, seat: x.seat, votes: x.votes, need: x.need, result: 'short' });
   });
   let top = 0;
   let lead: NomRow[] = [];
@@ -1914,9 +1918,10 @@ export function execute(s: GameState, n: number | null, cause = '被处决', opt
     for (const x of s.seats) if (x.n !== minstrel.n && !x.traveller) s.tempDrunk.push({ seat: x.n, from: s.night, to: s.night + 1, why: '吟游诗人' });
     addLog(s, 'day', `爪牙被处决：除吟游诗人（${seatName(minstrel.n)}）外所有人醉酒到明天黄昏`);
   }
-  // 主谋：恶魔被处决死亡本该结束游戏，改成再进行一天
+  // 主谋：恶魔被处决死亡本该结束游戏，改成再进行一天（红唇女郎能接任时游戏本来就继续，轮不到主谋）
   const mm = s.seats.find((x) => x.role === 'mastermind' && x.alive);
-  if (isDemonSeat(s, n) && !demonSeat(s) && mm && !malfunction(s, mm.n) && !s.mastermindDay) {
+  const swNext = s.seats.find((x) => x.role === 'scarletwoman' && x.alive && !malfunction(s, x.n)) && aliveBefore >= 5;
+  if (isDemonSeat(s, n) && !demonSeat(s) && !swNext && mm && !malfunction(s, mm.n) && !s.mastermindDay) {
     s.mastermindDay = s.night + 1;
     addLog(s, 'day', `恶魔被处决，但主谋（${seatName(mm.n)}）在场：游戏再进行一天，不要宣布结束`);
     return;
@@ -1942,7 +1947,7 @@ export function previewVirgin(s: GameState, nominee: number, nominator: number):
   if (!hasAbility(s, v, 'virgin')) return { applies: false, reason: `${seatName(nominee)} 不是贞洁者，什么都不会发生，正常进行投票。` };
   if (v.used) return { applies: false, reason: '贞洁者的能力已经用过了，正常进行投票。' };
   if (!v.alive) return { applies: false, reason: '贞洁者已经死亡，能力无效，正常进行投票。' };
-  if (malfunction(s, nominee)) return { applies: false, reason: `贞洁者${v.role === 'drunk' ? '其实是酒鬼' : '中毒了'}：能力用掉，但什么都不会发生。正常进行投票。` };
+  if (malfunction(s, nominee)) return { applies: false, reason: `贞洁者${v.role === 'drunk' ? '其实是酒鬼' : isPoisoned(s, nominee) ? '中毒了' : '醉酒了'}：能力用掉，但什么都不会发生。正常进行投票。` };
   const nom = seatOf(s, nominator);
   const look = ROLES[nom.role].team === 'townsfolk' ? lookEvil(s, nom) : null;
   if (look) return { applies: false, reason: `提名者 ${seatName(nominator)} 是镇民，但他是${look.who}：你可以照常当他是镇民（他被处决），也可以当作邪恶（什么都不发生）。`, askTwist: 'townsfolkNot' };
@@ -1967,7 +1972,7 @@ export function previewSlayer(s: GameState, shooter: number, target: number): Da
   if (!hasAbility(s, sh, 'slayer')) return { applies: false, reason: `${seatName(shooter)} 不是猎手：什么都不会发生。公开说"什么都没有发生"。` };
   if (sh.used) return { applies: false, reason: '猎手已经开过枪了：什么都不会发生。' };
   if (!sh.alive) return { applies: false, reason: '猎手已经死亡：什么都不会发生。' };
-  if (malfunction(s, shooter)) return { applies: false, reason: `猎手${sh.role === 'drunk' ? '其实是酒鬼' : '中毒了'}：子弹用掉，什么都不会发生。` };
+  if (malfunction(s, shooter)) return { applies: false, reason: `猎手${sh.role === 'drunk' ? '其实是酒鬼' : isPoisoned(s, shooter) ? '中毒了' : '醉酒了'}：子弹用掉，什么都不会发生。` };
   if (!t.alive) return { applies: false, reason: '目标已经死亡：什么都不会发生，子弹用掉。' };
   if (isDemonSeat(s, target)) {
     const sw = scarletCanTakeOver(s);
@@ -2030,6 +2035,7 @@ export function fiddlerDuel(s: GameState, demonN: number, rival: number, demonWi
 /** 屠夫：今天已经处决过人，再提名一次（回到白天） */
 export function butcherAgain(s: GameState) {
   s.butcherDay = s.night;
+  s.butcherFrom = s.noms.length;
   s.executed = undefined;
   addLog(s, 'day', '屠夫在处决后再提名一次');
 }
@@ -2202,7 +2208,7 @@ export function klutzChoose(s: GameState, pick: number) {
   s.klutzResolved = true;
   if (!k) return;
   addLog(s, 'day', `呆瓜（${seatName(k.n)}）公开选择了 ${seatName(pick)}`);
-  if (!isPoisoned(s, k.n) && isEvil(seatOf(s, pick))) win(s, 'evil', `呆瓜选中了邪恶玩家 ${seatName(pick)}`, s.phase === 'night' ? 'night' : 'day');
+  if (!malfunction(s, k.n) && isEvil(seatOf(s, pick))) win(s, 'evil', `呆瓜选中了邪恶玩家 ${seatName(pick)}`, s.phase === 'night' ? 'night' : 'day');
 }
 
 /** 小精灵：他看到的那个角色的玩家死了，判断他是否一直疯狂 */

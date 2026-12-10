@@ -523,8 +523,8 @@ export const HB_DAY: Partial<Record<HbId, HbDay>> = {
     label: (_s, x) => `银匠（${seatName(x.n)}）：最后一个白天`,
     pick: { n: 1, alive: true },
     pickLabel: '他选了谁？',
-    result: (_s, _x, a) => `处决 ${seatName(a.seats[0])}`,
-    note: (s, x) => `你觉得这是最后一个白天时，在处决前让他选一名活着的玩家：那人立即被处决，今天就结束了。${malfunction(s, x.n) ? '他现在能力无效：不该处决，点「算了」。' : ''}`,
+    result: (s, x, a) => (malfunction(s, x.n) ? `记下：他选了 ${seatName(a.seats[0])}（能力无效，不处决）` : `处决 ${seatName(a.seats[0])}`),
+    note: (s, x) => `你觉得这是最后一个白天时，在处决前让他选一名活着的玩家：那人立即被处决，今天就结束了。${malfunction(s, x.n) ? '他现在能力无效：记下他选了谁，但不会处决。' : ''}`,
   },
   bloodymary: {
     label: (_s, x) => `血腥玛丽（${seatName(x.n)}）高喊`,

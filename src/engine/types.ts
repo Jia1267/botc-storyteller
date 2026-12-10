@@ -52,6 +52,8 @@ export type SlotId =
 export interface NightState {
   /** 当前所在的夜晚顺序位置 */
   slot: number;
+  /** 说书人在每一步里的选择（选哪种给法、手动填的值、点了谁），按步骤记：刷新、撤销回来还是他自己选的那条 */
+  draft?: Record<string, unknown>;
   /** 当前这一步里已经处理完的人（同一个能力可能有两个人，例如食人族） */
   doneActors: number[];
   /** 今晚死亡的座位 */
@@ -112,6 +114,8 @@ export interface GameState {
   /** 自由配板：这一局用的角色表（存一份，改板子不影响进行中的游戏） */
   custom?: ScriptDef;
   phase: Phase;
+  /** 开着房间时改成当面处理的座位（他手机没电、不想用）：整局有效，撤销也不收回 */
+  face?: number[];
   setupStep: SetupStep;
   count: number;
   seats: Seat[];
@@ -284,6 +288,8 @@ export interface GameState {
   baristaPick: { seat: number; mode: 'sober' | 'twice'; night: number } | null;
   /** 屠夫这一天已经多提名过 */
   butcherDay: number;
+  /** 屠夫再提名：从 s.noms 的这一条开始重新算（之前的提名不再比） */
+  butcherFrom?: number;
   /** 笑匠白天点的人（今晚不会被换角色） */
   cackleSafe: { seat: number; day: number } | null;
   /** 侏儒的伙伴 */
@@ -318,6 +324,8 @@ export interface GameState {
   winReason: string;
   /** 分出胜负的时间（毫秒时间戳），结果图上的日期用它 */
   endedAt?: number;
+  /** 开始发身份的时间：配置完全一样的两局也分得开 */
+  startedAt?: number;
   /** AI 说书人局（网页当说书人，平板放桌子中间）：私聊、公聊、每人投票的秒数 */
   ai?: { priv: number; pub: number; vote: number };
   /** 真实信息指向某个座位的次数（平衡用） */

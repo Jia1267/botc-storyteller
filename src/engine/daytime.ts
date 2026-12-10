@@ -102,7 +102,8 @@ export function fishermanChoices(s: GameState, actorN: number, rng: Rng): Choice
     const three = [0, 1, 2].map((k) => order[(start + k + order.length * 2) % order.length]);
     out.push({ key: 'range', label: `恶魔就在 ${three.map((n) => `${seatName(n)}`).join('、')} 这三个人之中。`, value: '', lean: 1, truth: true, reason: '直接缩小恶魔范围，帮善良。' });
   }
-  const trusty = others.filter((x) => x.alive && ROLES[x.role].team === 'townsfolk');
+  // 被变成邪恶的镇民（例如赏金猎人）不能说"可以相信"
+  const trusty = others.filter((x) => x.alive && ROLES[x.role].team === 'townsfolk' && !isEvil(x));
   if (trusty.length) {
     const t = pick(trusty, rng);
     out.push({ key: 'trust', label: `你可以相信 ${seatName(t.n)} 说的话。`, value: '', lean: 0, truth: true, standard: true, reason: `${seatName(t.n)} 是善良的${roleName(t.role)}。` });
@@ -119,7 +120,7 @@ export function fishermanChoices(s: GameState, actorN: number, rng: Rng): Choice
   if (inPlay(s, 'fearmonger')) tips.push('有人提名时先想想：处决他会不会让整个阵营输掉。');
   if (inPlay(s, 'goblin')) tips.push('被提名的人如果自称哥布林，千万别处决他。');
   if (tips.length) out.push({ key: 'rule', label: pick(tips, rng), value: '', lean: 0, truth: true, standard: true, reason: '提醒一条这局最要命的规则。' });
-  if (malfunction(s, actorN)) {
+  if (malfunction(s, actorN) || mustLie(s, 'fisherman')) {
     for (const c of out) {
       c.standard = false;
       c.lean = 1;
@@ -134,7 +135,9 @@ export function fishermanChoices(s: GameState, actorN: number, rng: Rng): Choice
       out.push({ key: 'mislead', label: `你可以相信 ${seatName(e.n)} 说的话。`, value: '', lean: -2, truth: false, reason: `他中毒/醉酒：${seatName(e.n)} 其实是邪恶的，强烈误导，大帮邪恶。` });
     }
   }
-  return out.map((c) => ({ ...c, value: c.label }));
+  // 涡流在场：镇民只能拿假信息
+  const list = mustLie(s, 'fisherman') ? out.filter((c) => !c.truth).map((c) => ({ ...c, reason: `涡流在场，只能给假建议。${c.reason.replace('他中毒/醉酒：', '')}` })) : out;
+  return list.map((c) => ({ ...c, value: c.label }));
 }
 
 /** 艺术家：该说真话还是假话 */

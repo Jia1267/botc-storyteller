@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { roleName } from '../engine/roles';
-import { isEvil, isPoisoned, seatOf, seatName } from '../engine/core';
+import { isEvil, malfunction, seatOf, seatName } from '../engine/core';
 import { klutzChoose, klutzNeedsChoice, moonchildChoose, moonchildNeedsChoice, pixieMad, pixieNeedsCheck } from '../engine/flow';
 import type { Game } from '../store';
 import { SayBox, SeatPicker } from './common';
@@ -15,12 +15,12 @@ export function KlutzPrompt({ g }: { g: Game }) {
   const [t, setT] = useState<number[]>([]);
   if (!k) return null;
   const dead = s.seats.filter((x) => !x.alive).map((x) => x.n);
-  const poisoned = isPoisoned(s, k.n);
+  const poisoned = malfunction(s, k.n);
   const evil = t.length ? isEvil(seatOf(s, t[0])) : false;
   return (
     <div className="card card-warn stack" style={{ gap: 10 }}>
       <b style={{ color: 'var(--warn)' }}>呆瓜（{seatName(k.n)}）死了：让他马上公开选一名存活玩家</b>
-      <p className="dim">选到邪恶玩家，善良阵营直接落败。{poisoned ? '他中毒了：选到谁都不会触发。' : ''}</p>
+      <p className="dim">选到邪恶玩家，善良阵营直接落败。{poisoned ? '他中毒/醉酒：选到谁都不会触发。' : ''}</p>
       <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={[...dead, k.n]} label="他选了谁？" />
       {t.length > 0 && <SayBox title="公开宣布" lines={[!poisoned && evil ? `${seatName(t[0])} 是邪恶的，善良阵营落败！` : '什么都没有发生，游戏继续。']} />}
       <button className="btn btn-primary btn-block" disabled={!t.length} onClick={() => g.commit((st) => klutzChoose(st, t[0]))}>

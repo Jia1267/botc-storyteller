@@ -85,7 +85,7 @@ export function DayScreen({ g }: { g: Game }) {
 
   const alive = aliveVoters(s);
   const tAlive = alive - aliveCount(s);
-  const need = Math.ceil(alive / 2);
+  const need = voteNeed(s);
   const butler = s.seats.find((x) => x.role === 'butler' && x.alive);
   const virgin = actorFor(s, 'virgin');
   const lev = s.seats.find((x) => x.role === 'leviathan' && x.alive);
@@ -155,7 +155,11 @@ export function DayScreen({ g }: { g: Game }) {
         {!riotDay(s) && <div className="card stack" style={{ gap: 10 }}>
           <h3>投票（你来数票）</h3>
           <p>
-            现在存活 <b>{alive}</b> 人{tAlive > 0 && `（含旅行者 ${tAlive} 人）`} → 处决至少需要 <b className="answer" style={{ fontSize: 22 }}>{need}</b> 票
+            {voudonActive(s) ? (
+              <>巫毒师在场：只有巫毒师和死人能投票，不需要过半，至少 <b className="answer" style={{ fontSize: 22 }}>1</b> 票、票最多的处决</>
+            ) : (
+              <>现在存活 <b>{alive}</b> 人{tAlive > 0 && `（含旅行者 ${tAlive} 人）`} → 处决至少需要 <b className="answer" style={{ fontSize: 22 }}>{need}</b> 票</>
+            )}
           </p>
           <NomList g={g} />
           <details className="more">
@@ -2032,8 +2036,8 @@ function HbDaySheet({ g, r, onClose }: { g: Game; r: HbId; onClose: () => void }
           onClick={() => {
             g.commit((st) => {
               hbDayUse(st, r, x.n, { seats, role, text: text.trim() }, (line) => addLog(st, 'day', line));
-              // 银匠：他选的人立即被处决（他能力失灵时由你决定，不点就算了）
-              if (r === 'silversmith' && seats[0]) execute(st, seats[0], '被银匠选中，立即处决');
+              // 银匠：他选的人立即被处决（他能力无效时只记下来，不处决）
+              if (r === 'silversmith' && seats[0] && !malfunction(st, x.n)) execute(st, seats[0], '被银匠选中，立即处决');
             });
             ui.toast(result);
             onClose();

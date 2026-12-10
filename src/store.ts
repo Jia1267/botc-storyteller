@@ -85,8 +85,27 @@ export function useGame() {
     });
   }, []);
 
+  /** 不随撤销回退的改动（例如某个座位改成当面）：现在和撤销历史里每一份一起改 */
+  const pin = useCallback((fn: (s: GameState) => void) => {
+    setData((d) => {
+      const each = (x: GameState) => {
+        const next = clone(x);
+        fn(next);
+        return next;
+      };
+      return { cur: each(d.cur), hist: d.hist.map(each) };
+    });
+  }, []);
+
   const undo = useCallback(() => {
-    setData((d) => (d.hist.length ? { cur: d.hist[d.hist.length - 1], hist: d.hist.slice(0, -1) } : d));
+    setData((d) => {
+      if (!d.hist.length) return d;
+      const back = d.hist[d.hist.length - 1];
+      // 同一夜里撤销：说书人在每一步的选择留着（回到那一步还是他自己选的那条，不会退回推荐）
+      const keep = back.ns && d.cur.ns && back.night === d.cur.night && back.phase === d.cur.phase && d.cur.ns.draft;
+      const cur = keep ? { ...back, ns: { ...back.ns!, draft: { ...(back.ns!.draft ?? {}), ...d.cur.ns!.draft } } } : back;
+      return { cur, hist: d.hist.slice(0, -1) };
+    });
   }, []);
 
   /** AI 带到一半换成真人说书人：撤销历史里也去掉 AI，撤销上一步不会又变回 AI 带 */
@@ -112,7 +131,7 @@ export function useGame() {
     });
   }, []);
 
-  return { s: data.cur, hist: data.hist, prev: data.hist[data.hist.length - 1] ?? null, canUndo: data.hist.length > 0, commit, tweak, undo, reset, dropAi };
+  return { s: data.cur, hist: data.hist, prev: data.hist[data.hist.length - 1] ?? null, canUndo: data.hist.length > 0, commit, tweak, pin, undo, reset, dropAi };
 }
 
 export type Game = ReturnType<typeof useGame>;

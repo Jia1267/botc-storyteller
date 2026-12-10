@@ -17,8 +17,19 @@ const mvpText = (votes: Record<string, number>) =>
     .map(([n, v]) => `${n} 号 ${v} 票`)
     .join('，');
 
+/** 本机存的记录变了（例如另一个标签页结束了一局）：重新读 */
+function useStorageTick() {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const f = () => tick((x) => x + 1);
+    addEventListener('storage', f);
+    return () => removeEventListener('storage', f);
+  }, []);
+}
+
 export function StoryArchive({ onClose }: { onClose: () => void }) {
-  const [list] = useState(loadArchive);
+  useStorageTick();
+  const list = loadArchive();
   const [open, setOpen] = useState<Archived | null>(null);
   useEffect(() => track('archive'), []);
   if (open) {
@@ -69,6 +80,7 @@ export function StoryArchive({ onClose }: { onClose: () => void }) {
 
 /** 首页：我带过的局、这个手机上玩过的局（有才显示） */
 export function HistoryLinks() {
+  useStorageTick();
   const [open, setOpen] = useState<'story' | 'played' | null>(null);
   const story = loadArchive().length;
   const played = loadPlayed().length;

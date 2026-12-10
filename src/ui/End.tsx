@@ -229,7 +229,9 @@ function EndRoom({ s }: { s: GameState }) {
   }, [mvpKey]);
   if (!room.code) return <ClosedMvp s={s} />;
   const ranked = Object.entries(end?.mvp ?? {}).sort((a, b) => b[1] - a[1]);
-  const total = s.seats.filter((x) => room.seats[x.n]).length;
+  // 已经离场的旅行者不算（他们不在房间里了）
+  const present = s.seats.filter((x) => !x.left);
+  const total = present.filter((x) => room.seats[x.n]).length;
   return (
     <div className="card stack" style={{ gap: 6 }}>
       <b>房间 {room.code}：{end ? '复盘已经发到每个人手机上' : '正在把复盘发到每个人手机上…'}</b>
@@ -240,7 +242,7 @@ function EndRoom({ s }: { s: GameState }) {
       </p>
       {total > 0 && (end?.voters ?? 0) >= total && ranked.length > 0 && (
         <p className="card" style={{ textAlign: 'center' }}>
-          {total < s.seats.length ? `用手机的 ${total} 人都投完了` : '大家都投完了'}：本局 MVP 是 <b>{topOf(ranked)}</b>（{ranked[0][1]} 票）
+          {total < present.length ? `用手机的 ${total} 人都投完了` : '大家都投完了'}：本局 MVP 是 <b>{topOf(ranked)}</b>（{ranked[0][1]} 票）
         </p>
       )}
     </div>
