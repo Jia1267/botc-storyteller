@@ -1,7 +1,7 @@
 // 说书人这边的房间：开房、看谁入座、把身份发到每个人手机上。
 // Firebase 只在开过房间时才加载（import('../../room/api')），不开房的人主页面不变大。
 import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { metaSeats, msgStatus, roomLink, sameBody, seatLabel, seatTag, tallyMvp, type Acks, type AiPublic, type EndInfo, type MsgBody, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
+import { answerOf, metaSeats, msgStatus, roomLink, sameBody, seatLabel, seatTag, tallyMvp, type Acks, type AiPublic, type EndInfo, type MsgBody, type RoomMeta, type RoomMsg, type SeatInfo } from '../../room/protocol';
 import type { CardContent } from '../common';
 import { BottomBar, ConfirmButton, Sheet, useUi } from '../common';
 
@@ -79,6 +79,8 @@ export interface HostRoom {
   phone(n: number): boolean;
   /** 游戏中刚用手机坐进来、身份还没给他的座位：说书人确认是本人以后才发 */
   pending: number[];
+  /** 这个座位上的手机之前坐的是几号（换过座位才有） */
+  movedFrom: Record<number, number>;
   /** 确认是本人：把身份发到他手机上 */
   admit(n: number): Promise<void>;
   unsend(n: number, id: string): Promise<void>;
@@ -256,6 +258,19 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
     loadApi().then((api) => Promise.all(missKey.split(',').map((n) => api.setRoleCard(code, Number(n), cards[Number(n)]))).catch(() => {}));
   }, [ai, code, missKey]);
   const pending = !ai && (phase === 'night' || phase === 'day') ? missing : [];
+  // 同一台手机（同一个匿名身份）换了座位：记下它之前坐的是几号，确认入座时给说书人看
+  const lastSeat = useRef<Record<string, number>>({});
+  const movedFrom = useMemo(() => {
+    const out: Record<number, number> = {};
+    for (const [k, x] of Object.entries(seats)) {
+      const prev = lastSeat.current[x.uid];
+      if (prev !== undefined && prev !== Number(k)) out[Number(k)] = prev;
+    }
+    for (const [k, x] of Object.entries(seats)) lastSeat.current[x.uid] = Number(k);
+    return out;
+  }, [seats]);
+  const movedRef = useRef<Record<number, number>>({});
+  Object.assign(movedRef.current, movedFrom);
 
   // 结束后：数 MVP 票，只公开票数（已经点了新开一局就不再写：那时正在清上一局，写回去会给玩家留下残缺的复盘）
   useEffect(() => {
@@ -287,6 +302,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       setFace: (ns) => onFace?.([...new Set(ns)].sort((a, b) => a - b)),
       phone: (n) => !!code && meta?.phase === 'game' && !!seats[n] && !!hasRole[n] && !face.includes(n),
       pending,
+      movedFrom: movedRef.current,
       admit: async (n) => {
         const card = latestCards.current?.[n];
         if (!code || !card) throw new Error('no card');
@@ -295,6 +311,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
           setErr(api.roomError(e));
           throw e;
         });
+        delete movedRef.current[n];
       },
       open: async () => {
         setBusy(true);
@@ -343,7 +360,9 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
         const changed = !!old && !sameBody(old, body);
         if (old && changed && reached && !old.ask) latestCorrect.current?.(n, old, body);
         const api = await loadApi();
-        await api.sendMsg(code, n, id, body, !!old?.fix || (changed && reached)).catch((e) => setErr(api.roomError(e)));
+        // 改了已经到他手机上的信息、或者让他重选：手机上标出来（"以这条为准" / "说书人请你重新选一次"）
+        const fix = old?.ask ? !!answerOf(acks ?? {}, n, id) : !!old?.fix || (changed && reached);
+        await api.sendMsg(code, n, id, body, fix).catch((e) => setErr(api.roomError(e)));
       },
       unsend: async (n, id) => {
         if (!code) return;
@@ -514,7 +533,7 @@ export function RoomSheet({ seatNs, onClose }: { seatNs: number[]; onClose: () =
               onConfirm={() => {
                 room.setFace([...room.face, ...list]);
                 onClose();
-                ui.toast('这局剩下的全部当面进行：夜里一个一个轻拍叫醒。打完以后复盘照样发到手机上');
+                ui.toast('已改成全部当面');
               }}
             />
           )
@@ -557,7 +576,7 @@ function SeatList({ seatNs, status }: { seatNs: number[]; status?: (n: number) =
             {/* 游戏结束了，空出座位没有用 */}
             {x && !status && room.meta?.phase !== 'end' &&
               (room.meta?.phase === 'game' ? (
-                <ConfirmButton className="btn btn-ghost btn-sm" label="空出" ariaLabel={`空出 ${seatLabel(n)}`} confirmLabel="再点一次：让他离座" onConfirm={() => room.free(n)} />
+                <ConfirmButton className="btn btn-ghost btn-sm" label="空出" ariaLabel={`空出 ${seatLabel(n)}`} confirmLabel="确认空出" onConfirm={() => room.free(n)} />
               ) : (
                 <button className="btn btn-ghost btn-sm" aria-label={`空出 ${seatLabel(n)}`} onClick={() => room.free(n)}>
                   空出
@@ -656,19 +675,25 @@ export function RoomJoinAlert() {
           <p>
             {seatLabel(n)} 刚用手机坐进了房间{room.seats[n]?.name ? `（${room.seats[n].name}）` : ''}。确认是 {seatLabel(n)} 本人，再把他的身份发到这台手机上。
           </p>
+          {room.movedFrom[n] !== undefined && room.movedFrom[n] !== n && (
+            <p className="evil">注意：这台手机刚才坐的是 {seatLabel(room.movedFrom[n])}。看清楚是不是 {seatLabel(n)} 本人。</p>
+          )}
           <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-            <button
+            {/* 发身份收不回来：要点两下；让他离座随时可以重来，点一下就行 */}
+            <ConfirmButton
               className="btn btn-primary grow"
-              onClick={() =>
+              label="是他本人：发身份"
+              confirmLabel="再点：发身份"
+              onConfirm={() =>
                 room.admit(n).then(
                   () => ui.toast(`已把身份发到 ${seatLabel(n)} 手机上`),
                   () => ui.toast(`没发出去：看看网络，再点一次`),
                 )
               }
-            >
-              是他本人：发身份
+            />
+            <button className="btn btn-ghost grow" onClick={() => room.free(n)}>
+              不是：让他离座
             </button>
-            <ConfirmButton className="btn btn-ghost grow" label="不是：让他离座" confirmLabel="再点一次：让他离座" onConfirm={() => room.free(n)} />
           </div>
         </div>
       ))}

@@ -296,7 +296,7 @@ details.more[open] summary svg { transform: rotate(180deg); }
   animation: up 0.22s ease-out;
 }
 @keyframes up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-.sheet .shead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sheet .shead { display: flex; align-items: center; gap: 8px; margin: -16px -16px 8px; padding: 16px 16px 8px; position: sticky; top: -16px; z-index: 2; background: var(--surface); }
 .sheet .shead h3 { flex: 1; font-size: 20px; }
 
 /* 给玩家看的全屏大字卡：只有一个信息 */

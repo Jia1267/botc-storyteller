@@ -128,7 +128,15 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   }, [on, ready, pk, applied, setApplied]);
 
   const who = seatName(n);
-  const locked = pick ? `${who} 在手机上选的。要换，点上面的「让他重选」。` : on ? `${who} 正在手机上选，选好会自动填到这里。` : null;
+  // 这一步的结果已经发给他了：不能再重选（不然一夜能拿两次信息）
+  const told = !!ctx?.phone && (ctx.phone.sent.includes(n) || ctx.phone.read.includes(n));
+  const locked = pick
+    ? told
+      ? `${who} 在手机上选的，结果已经发给他了。`
+      : `${who} 在手机上选的。要换，点上面的「让他重选」。`
+    : on
+      ? `${who} 正在手机上选，选好会自动填到这里。`
+      : null;
   const text = pick
     ? `${who} 在手机上${answerText(o, pick)}（已填到下面）`
     : st === 'got'
@@ -141,14 +149,18 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
       <p>{text}</p>
       <div className="row" style={{ gap: 8 }}>
         {pick ? (
-          <ConfirmButton className="btn btn-ghost btn-sm" label="让他重选" confirmLabel="再点一次：让他在手机上重新选" onConfirm={() => room.send(n, id, body())} />
+          told ? (
+            <span className="dim">结果已经发给他了，这一夜不能再重选。</span>
+          ) : (
+            <ConfirmButton className="btn btn-ghost btn-sm" label="让他重选" confirmLabel="再点一次：重选" onConfirm={() => room.send(n, id, body())} />
+          )
         ) : (
           <>
             {(st === 'sent' || st === 'got') && <ResendButton className="btn btn-ghost btn-sm" onResend={() => room.send(n, id, body())} />}
             <ConfirmButton
               className="btn btn-ghost btn-sm"
               label="不等了，改成当面"
-              confirmLabel="再点一次：收回，他这局剩下的都当面"
+              confirmLabel="再点一次：当面"
               onConfirm={() => {
                 room.unsend(n, id);
                 room.setFace([...room.face, n]);
@@ -159,6 +171,15 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
       </div>
     </div>
   );
+  // 改成当面以前他已经在手机上选过：当面时不用再让他指（下面已经照他手机上选的填好）
+  const prior = !on && !o.off && room.code ? answerOf(room.acks, n, id) : undefined;
+  const priorText = prior ? `${who} 改成当面以前已经在手机上${answerText(o, prior)}，下面已经照这个填好：叫醒他以后，"让他指"那一句跳过，直接给他结果。` : null;
+  const setNote = ctx?.setNote;
+  useEffect(() => {
+    if (!setNote) return;
+    setNote(id, priorText);
+    return () => setNote(id, null);
+  }, [setNote, id, priorText]);
   // 等他在手机上选人时，说书人这边的选人格子先锁住；他选好以后，填着他选的人的格子也锁住（他的选择说书人不能改）
   const waiting = on && !pick;
   const seats = pick && o.count > 0 ? (pick.skip ? [] : (pick.seats ?? [])) : null;
@@ -278,6 +299,9 @@ export const StepCtx = createContext<{
   phone: PhonePub | null;
   setPhone: (id: string, p: PhonePub | null) => void;
   setLock: (id: string, l: AskLock | null) => void;
+  /** 改成当面以前他已经在手机上选过：步骤标题下面提醒一句 */
+  notes: Record<string, string>;
+  setNote: (id: string, text: string | null) => void;
   draft: Record<string, unknown>;
   setDraft: (k: string, v: unknown, initial: unknown) => void;
 } | null>(null);
@@ -343,6 +367,16 @@ export function StepProvider({ g, who, children }: { g: Game; who: number; child
       return { ...xs, [id]: l };
     });
   }, []);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const setNote = useCallback((id: string, t: string | null) => {
+    setNotes((xs) => {
+      if (t) return xs[id] === t ? xs : { ...xs, [id]: t };
+      if (!(id in xs)) return xs;
+      const rest = { ...xs };
+      delete rest[id];
+      return rest;
+    });
+  }, []);
   const [start] = useState(() => Date.now());
   const tweak = g.tweak;
   const setDraft = useCallback(
@@ -363,7 +397,7 @@ export function StepProvider({ g, who, children }: { g: Game; who: number; child
       }
     : null;
   return (
-    <StepCtx.Provider value={{ night, step, key, phone, setPhone, setLock, draft: g.s.ns!.draft ?? {}, setDraft }}>
+    <StepCtx.Provider value={{ night, step, key, phone, setPhone, setLock, notes, setNote, draft: g.s.ns!.draft ?? {}, setDraft }}>
       <PageStartCtx.Provider value={start}>
         <PickLockCtx.Provider value={lock}>{children}</PickLockCtx.Provider>
       </PageStartCtx.Provider>
@@ -458,7 +492,7 @@ export function PhoneBar({ send, wait, ready = true, doneLabel = '完成，下�
       {extra && (
         <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
           <ResendButton className="btn btn-ghost grow" onResend={send.resend} />
-          <ConfirmButton className="btn btn-ghost grow" label="他手机不行" confirmLabel="再点一次：收回，他这局剩下的都当面" onConfirm={send.inPerson} />
+          <ConfirmButton className="btn btn-ghost grow" label="他手机不行" confirmLabel="再点：整局当面" onConfirm={send.inPerson} />
         </div>
       )}
       </div>
@@ -612,4 +646,15 @@ export function idleDue(s: GameState, r: Pick<HostRoom, 'code' | 'seats' | 'msgs
       return cur >= at && !mayWakeFrom(s, n, cur);
     })
     .map((x) => x.n);
+}
+
+/** 步骤标题下面的提醒（改成当面以前他已经在手机上选过） */
+export function StepNotes() {
+  const ctx = useContext(StepCtx);
+  const list = Object.values(ctx?.notes ?? {});
+  return list.map((t) => (
+    <p key={t} className="card card-warn">
+      {t}
+    </p>
+  ));
 }

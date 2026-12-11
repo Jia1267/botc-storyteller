@@ -1838,6 +1838,12 @@ export function advocateSaves(s: GameState, n: number): boolean {
 }
 
 export function execute(s: GameState, n: number | null, cause = '被处决', opts: ExecuteOpts = {}) {
+  // 屠夫再提名没人上台：今天已经处决过人了，照原来的处决结果（不算"今天没人被处决"）
+  if (n === null && isButcherRetry(s)) {
+    s.executed = s.butcherPrev;
+    addLog(s, 'day', '屠夫再提名，这次没有人被处决');
+    return;
+  }
   // 替罪羊：处决和他同阵营的人时，说书人可以改成处决他
   if (n !== null && opts.scapegoat) {
     const sg = scapegoatFor(s, n);
@@ -2032,10 +2038,14 @@ export function fiddlerDuel(s: GameState, demonN: number, rival: number, demonWi
   win(s, demonWins ? 'evil' : 'good', `小提琴手的对决：${demonWins ? '邪恶' : '善良'}一方得票更多`, 'day');
 }
 
+/** 现在是屠夫的再提名（今天已经处决过人） */
+export const isButcherRetry = (s: GameState) => s.butcherDay === s.night && typeof s.butcherPrev === 'number' && s.executed === undefined;
+
 /** 屠夫：今天已经处决过人，再提名一次（回到白天） */
 export function butcherAgain(s: GameState) {
   s.butcherDay = s.night;
   s.butcherFrom = s.noms.length;
+  s.butcherPrev = s.executed ?? null;
   s.executed = undefined;
   addLog(s, 'day', '屠夫在处决后再提名一次');
 }

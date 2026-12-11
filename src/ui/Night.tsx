@@ -4,6 +4,7 @@ import { balance, recommend } from '../engine/balance';
 import {
   aliveNeighbors, believedRole, drunkActive, circleOrder, inPlay, demonSeat, diedOnDay, seatOf, isDemonSeat, isEvil, isPoisoned, lilMonsta, malfunction, mustLie, scriptOf, seatLabel, seatName,
   teamOf, townsfolkNeighbors, lookEvil,
+  falseWhy, TRAVELLER_BASE,
 } from '../engine/core';
 import {
   completeSlot, currentSlot, demonKillPreview, effectiveSlot, fangguJumps, goonInformed, goonTriggered, godfatherOutsiders, hadikhiaPreview, minionSeats, notWakingTonight,
@@ -34,7 +35,7 @@ import { GrimoirePanel, spyRows } from './Grimoire';
 import { Icon } from './icons';
 import { KlutzPrompt, MoonchildPrompt, PixiePrompt, promptPending } from './Prompts';
 import { useRoom } from './room/hostRoom';
-import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepProvider, StepScope, useStepState } from './room/nightRoom';
+import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepNotes, StepProvider, StepScope, useStepState } from './room/nightRoom';
 
 interface StepProps {
   g: Game;
@@ -92,6 +93,7 @@ export function NightScreen({ g }: { g: Game }) {
           )
         ) : (
           <>
+            <StepNotes />
             <SlotBody g={g} s={s} slot={eff} actor={actor} />
           </>
         )}
@@ -149,7 +151,7 @@ export function MiniGrimoire({ s, onOpen }: { s: GameState; onOpen: () => void }
                   : ['', ''];
           return (
             <span key={x.n} className={`c${isEvil(x) ? ' evil' : ''}${x.alive ? '' : ' dead'}${awake.includes(x.n) ? ' actor' : ''}${point.includes(x.n) ? ' pt' : ''}`}>
-              <i>{x.n}</i>
+              <i>{x.n > TRAVELLER_BASE ? seatName(x.n) : x.n}</i>
               <em className={cls}>{st}</em>
             </span>
           );
@@ -513,7 +515,8 @@ function SkipStep({ g }: { g: Game }) {
 function DuskStep({ g, s }: { g: Game; s: GameState }) {
   const done = useDone(g);
   const room = useRoom();
-  const phones = phonesOn(room);
+  // 全部改成当面了：照没有房间的说法
+  const phones = phonesOn(room) && s.seats.some((x) => !x.left && room.phone(x.n));
   const sleepers = notWakingTonight(s);
   const away = phones ? s.seats.filter((x) => !x.left && room.phone(x.n) && !room.seats[x.n].online).map((x) => x.n) : [];
   // 没坐进房间的、改成当面的：都当面
@@ -1987,12 +1990,14 @@ function GodfatherStep({ g, s, actor }: StepProps) {
   const real = godfatherOutsiders(s);
   // 他中毒/是酒鬼：可以给假的——换成同样多个不在场的外来者（没有可换的就说"没有外来者"）
   const bad = malfunction(s, actor.n);
-  const absent = scriptOf(s).roles.filter((r) => teamOf(r) === 'outsider' && !s.seats.some((x) => x.role === r || x.startRole === r));
+  // 避开恶魔拿到的伪装：不然邪恶两人对出来的信息会打架
+  const absent0 = scriptOf(s).roles.filter((r) => teamOf(r) === 'outsider' && !s.seats.some((x) => x.role === r || x.startRole === r));
+  const absent = [...absent0.filter((r) => !s.bluffs.includes(r)), ...absent0.filter((r) => s.bluffs.includes(r))];
   const fake = real.length ? absent.slice(0, real.length) : absent.slice(0, 1);
   const outs = bad && lie ? fake : real;
   const choose = bad && (real.length > 0 || fake.length > 0) && (
     <div className="stack" style={{ gap: 6 }}>
-      <p className="dim">他其实是酒鬼/中毒：可以给假的。</p>
+      <p className="dim">{falseWhy(s, actor.n, 'godfather') || '他能力无效'}：可以给假的。</p>
       <TwoChoice
         value={lie}
         onChange={setLie}
@@ -2796,7 +2801,7 @@ function GoonInformSheet({ g }: { g: Game }) {
               <button className="btn btn-ghost grow" onClick={() => phone.resend()}>
                 重发
               </button>
-              <ConfirmButton className="btn btn-ghost grow" label="他手机不行" confirmLabel="再点一次：收回，他这局剩下的都当面" onConfirm={phone.inPerson} />
+              <ConfirmButton className="btn btn-ghost grow" label="他手机不行" confirmLabel="再点：整局当面" onConfirm={phone.inPerson} />
             </div>
           )}
         </div>

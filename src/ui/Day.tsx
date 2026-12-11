@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FABLED, ROLES, roleName, type RoleId } from '../engine/roles';
 import { balance, recommend, type Choice } from '../engine/balance';
 import {
@@ -11,7 +11,7 @@ import {
   slayerShoot, markUsed, nomResults, voteNeed, type NomResult, type NomRow,
   cereVerdict, jugglerCanGuess, jugglerCount, jugglerGuess, setMinionNominated, twinsBlock, witchActive, witchStrikes,
   damselGuess, golemNominates, puzzleGuess, boomResolve, mezeSaid, psychoKill, vizierExecute, riotDay, riotNominate, yaggaSay, cultVote, executeStoryteller,
-  butcherAgain, gangsterKill, gnomeKill, judgeRules, voudonActive, doomsayerUse, fiddlerDuel,
+  butcherAgain, isButcherRetry, gangsterKill, gnomeKill, judgeRules, voudonActive, doomsayerUse, fiddlerDuel,
 } from '../engine/flow';
 import { activeTravellers, beggarLearns, exile, gunslingerPreview, gunslingerShoot, leave, swapPlayers } from '../engine/travellers';
 import { clone } from '../engine/core';
@@ -81,7 +81,12 @@ export function DayScreen({ g }: { g: Game }) {
   const [panel, setPanel] = useState<Panel>(null);
   // 贞洁者被提名、能力没触发时，接着记这次投票：提名面板里预先选好他
   const [nomFor, setNomFor] = useState<number | undefined>(undefined);
-  if (s.executed !== undefined || s.winner) return <DayResult g={g} />;
+  // 处决结果录完了：关掉面板（屠夫回到投票时，不能把"今天的处决结果"又弹出来）
+  const ended = s.executed !== undefined || !!s.winner;
+  useEffect(() => {
+    if (ended) setPanel(null);
+  }, [ended]);
+  if (ended) return <DayResult g={g} />;
 
   const alive = aliveVoters(s);
   const tAlive = alive - aliveCount(s);
@@ -102,6 +107,12 @@ export function DayScreen({ g }: { g: Game }) {
           <span className="kicker">白天</span>
           <h2>第 {s.night} 天</h2>
         </div>
+        {isButcherRetry(s) && (
+          <div className="card card-warn stack" style={{ gap: 6 }}>
+            <b>屠夫再提名中：{seatName(s.butcherPrev!)} 今天已经被处决了</b>
+            <p className="dim">只看这一次提名：票数够 {need} 票就处决（不用比刚才多）。他不提名或票不够，就点"提名都结束了"，选"屠夫这次没人上台"。</p>
+          </div>
+        )}
         <SwNotice s={s} />
         <KlutzPrompt g={g} />
         <MoonchildPrompt g={g} />
@@ -145,7 +156,7 @@ export function DayScreen({ g }: { g: Game }) {
         <WitchCard g={g} />
         <CereCard g={g} />
         <VoteMods s={s} />
-        {butler && s.butlerMaster && (
+        {butler && s.butlerMaster && !voudonActive(s) && (
           <div className="card card-warn">
             <p>
               管家 {seatName(butler.n)} 只有在主人 <b>{seatName(s.butlerMaster)}</b> 举手时才能举手投票。
@@ -468,10 +479,18 @@ function ExecSheet({ g, onClose }: { g: Game; onClose: () => void }) {
         >
           {!n ? '先点出被处决的人' : ending ? `处决 ${seatName(e)}（${roleName(seatOf(s, e).role)}）→ ${ending}` : `处决 ${seatName(e)}`}
         </button>
-        {vortoxActive(s) && <p className="evil">涡流在场：今天没人被处决的话，邪恶直接获胜。</p>}
-        <button className={`btn btn-block ${noneEnding ? 'btn-danger' : 'btn-outline'}`} onClick={() => g.commit((x) => execute(x, null))}>
-          {noneEnding ? `今天没人被处决 → ${noneEnding}` : '今天没人被处决'}
-        </button>
+        {isButcherRetry(s) ? (
+          <button className="btn btn-block btn-outline" onClick={() => g.commit((x) => execute(x, null))}>
+            屠夫这次没人上台（{seatName(s.butcherPrev!)} 今天已经处决）
+          </button>
+        ) : (
+          <>
+            {vortoxActive(s) && <p className="evil">涡流在场：今天没人被处决的话，邪恶直接获胜。</p>}
+            <button className={`btn btn-block ${noneEnding ? 'btn-danger' : 'btn-outline'}`} onClick={() => g.commit((x) => execute(x, null))}>
+              {noneEnding ? `今天没人被处决 → ${noneEnding}` : '今天没人被处决'}
+            </button>
+          </>
+        )}
         {scriptOf(s).roles.includes('atheist') && (
           <ConfirmButton
             className="btn btn-danger btn-block"
@@ -539,7 +558,7 @@ function DayResult({ g }: { g: Game }) {
         {!s.winner && typeof s.executed === 'number' && s.butcherDay !== s.night && s.seats.some((x) => x.role === 'butcher' && x.alive && !malfunction(s, x.n)) && (
           <div className="card stack" style={{ gap: 8 }}>
             <b>屠夫在场：他可以再提名一次</b>
-            <p className="dim">再提名的人照常投票，票数够一半就行（不用比刚才多）。他不提名就直接入夜。</p>
+            <p className="dim">再提名的人照常投票，票数够 {voteNeed(s)} 票就行（不用比刚才多）。他不提名就直接入夜。</p>
             <button className="btn btn-outline btn-block" onClick={() => g.commit((st) => butcherAgain(st))}>
               屠夫要再提名：回到投票
             </button>

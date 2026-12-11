@@ -212,7 +212,7 @@ function PickSeat({ code, uid, meta, seats, stray, kicked }: { code: string; uid
       <h2 style={{ margin: 0 }}>你坐在几号？</h2>
       {kicked !== null && (
         <p className="card card-warn">
-          说书人把你从 {seatLabel(kicked)}移开了（可能是你的手机断线太久）。如果你还坐 {seatLabel(kicked)}，再点一下它坐回去，说书人确认是你以后角色会回来。
+          说书人让你离开了 {seatLabel(kicked)}（可能是你的手机断线太久，或者说书人没认出是你）。确实是你的座位的话，先当面跟说书人说一声，再点它坐回去。
         </p>
       )}
       <p className="muted">
@@ -255,6 +255,13 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
   const got = useRef(new Set<string>());
 
   useEffect(() => keepOnline(code, seat), [code, seat]);
+  // 游戏中坐进来、说书人确认以后身份才到：到了就直接弹出来（他在等"自动出现"）
+  const hadRole = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!loaded) return;
+    if (hadRole.current === false && role && meta.phase === 'game') setShowRole(true);
+    hadRole.current = !!role;
+  }, [loaded, role, meta.phase]);
   // 游戏中把自己的角色存在本机；开新局或结束了就删掉
   useEffect(() => {
     if (meta.phase === 'game' && role) saveLive({ code, seat, role, at: Date.now() });
@@ -430,6 +437,7 @@ function PickCard({ m, me, seats, onPick }: { m: RoomMsg; me: number; seats: Rec
     .join('、');
   return (
     <div className="showcard pick quiet" role="dialog" aria-label="选人">
+      {m.fix && <div className="ab say-line">说书人请你重新选一次（刚才选的不算）。</div>}
       {m.card.lines?.map((l, i) => (
         <div key={i} className="ab say-line">
           {l}

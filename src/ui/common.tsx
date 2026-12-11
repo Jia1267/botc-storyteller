@@ -394,13 +394,20 @@ export function ChoicePanel<T>({
   const score = balance(s).score;
   const cur = sel >= 0 ? choices[sel] : null;
   const more = useRef<HTMLDetailsElement>(null);
-  // 选好之后把展开的选项收起来，免得把下面的内容挤出屏幕
+  const top = useRef<HTMLDivElement>(null);
+  // 选好之后把展开的选项收起来，免得把下面的内容挤出屏幕；收起后页面变短，把选中的那一块（手动时是数字格子）带回屏幕上
   const pick = (i: number) => {
     onSel(i);
-    if (!defaultOpen && more.current) more.current.open = false;
+    if (!defaultOpen && more.current) {
+      more.current.open = false;
+      requestAnimationFrame(() => {
+        const r = top.current?.getBoundingClientRect();
+        if (r && (r.top < 150 || r.bottom > innerHeight)) top.current!.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
+    }
   };
   return (
-    <div className="stack" style={{ gap: 10 }}>
+    <div className="stack" style={{ gap: 10, scrollMarginTop: 150 }} ref={top}>
       {cur ? (
         <div className="recbox">
           <div className="row" style={{ justifyContent: 'space-between' }}>

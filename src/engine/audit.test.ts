@@ -32,6 +32,16 @@ describe('审查修复', () => {
     expect(r.rows.map((x) => x.seat)).toEqual([2]);
   });
 
+  it('屠夫再提名没人上台：今天的处决照旧，不算"今天没人被处决"', () => {
+    const s = game(['washerwoman', 'librarian', 'investigator', 'chef', 'empath', 'poisoner', 'imp']);
+    execute(s, 3);
+    butcherAgain(s);
+    expect(s.executed).toBeUndefined();
+    execute(s, null);
+    expect(s.executed).toBe(3);
+    expect(s.seats[2].alive).toBe(false);
+  });
+
   it('开局删旅行者：换号以后正好等于被删的号，也不会被挪错位置', () => {
     const s = game(['washerwoman', 'librarian', 'investigator', 'chef', 'empath', 'poisoner', 'imp']);
     s.seats.push(

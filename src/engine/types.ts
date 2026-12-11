@@ -290,6 +290,8 @@ export interface GameState {
   butcherDay: number;
   /** 屠夫再提名：从 s.noms 的这一条开始重新算（之前的提名不再比） */
   butcherFrom?: number;
+  /** 屠夫再提名之前，今天已经处决的人 */
+  butcherPrev?: number | null;
   /** 笑匠白天点的人（今晚不会被换角色） */
   cackleSafe: { seat: number; day: number } | null;
   /** 侏儒的伙伴 */
