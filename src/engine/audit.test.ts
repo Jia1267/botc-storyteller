@@ -40,6 +40,7 @@ describe('审查修复', () => {
     execute(s, null);
     expect(s.executed).toBe(3);
     expect(s.seats[2].alive).toBe(false);
+    expect(s.butcherNone).toBe(s.night);
   });
 
   it('开局删旅行者：换号以后正好等于被删的号，也不会被挪错位置', () => {

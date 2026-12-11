@@ -18,10 +18,11 @@ import { useRoom, type HostRoom } from './hostRoom';
 /** 房间开着、在游戏中：夜里走手机 */
 export const phonesOn = (room: HostRoom) => !!room.code && room.meta?.phase === 'game';
 
-/** n 号这一步走手机 */
+/** n 号这一步走手机（改成当面以前已经在手机上看完这一步的，也照手机上看过算） */
 export function usePhoneOn(n: number | undefined) {
   const room = useRoom();
-  return n !== undefined && room.phone(n);
+  const read = useContext(StepCtx)?.phone?.read;
+  return n !== undefined && (room.phone(n) || !!read?.includes(n));
 }
 
 type Status = 'none' | 'changed' | 'sent' | 'got' | 'read';
@@ -80,8 +81,11 @@ const answerText = (o: AskOpts, a: PickAnswer) =>
 export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats: number[], ans: PickAnswer) => void) {
   const room = useRoom();
   const ctx = useContext(StepCtx);
-  const on = !o.off && room.phone(n);
+  // live：这一步真的走手机。prior：他改成当面以前已经在手机上选过了——照他选的，不再让他指
+  const live = !o.off && room.phone(n);
   const id = stepId(s, n, o.tag ?? 'pick');
+  const prior = !live && !o.off && !!room.code ? answerOf(room.acks, n, id) : undefined;
+  const on = live || !!prior;
   const pick = on ? answerOf(room.acks, n, id) : undefined;
   const body = (): MsgBody => ({
     card: { title: o.title, big: [], lines: o.lines, ability: o.ability, rows: o.rows },
@@ -103,17 +107,17 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   });
   // 还没答的请求内容变了（例如撤销回去改了前面的事，能选的人不一样了）：重新发；答过的照他的回答
   // （同一份内容只重发一次：万一房间里存回来的样子和发出去的对不上，也不会一直发）
-  const bodyKey = on ? `${room.code}/${n}/${id}:${JSON.stringify(body())}` : '';
-  const raw = on ? statusOf(room, n, id, body()) : 'none';
+  const bodyKey = live ? `${room.code}/${n}/${id}:${JSON.stringify(body())}` : '';
+  const raw = live ? statusOf(room, n, id, body()) : 'none';
   const st = raw === 'changed' ? (pick || resent.has(bodyKey) ? 'got' : 'none') : raw;
   const latest = useRef({ room, body, onPick });
   latest.current = { room, body, onPick };
 
   useEffect(() => {
-    if (!on || !room.ready || st !== 'none') return;
+    if (!live || !room.ready || st !== 'none') return;
     if (raw === 'changed') resent.add(bodyKey);
     sendOnce(latest.current.room, n, id, latest.current.body());
-  }, [on, room.ready, st, raw, bodyKey, n, id]);
+  }, [live, room.ready, st, raw, bodyKey, n, id]);
 
   // 他的回答：新的回答来了才填一次（记下填过哪一份，刷新、撤销回来不再重填，免得把这一步里跟着它的其它选择清掉）
   const pk = pick ? JSON.stringify(pick) : '';
@@ -130,14 +134,23 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   const who = seatName(n);
   // 这一步的结果已经发给他了：不能再重选（不然一夜能拿两次信息）
   const told = !!ctx?.phone && (ctx.phone.sent.includes(n) || ctx.phone.read.includes(n));
+  const seen = !!ctx?.phone?.read.includes(n);
+  // 改成当面以后这一步还要当面给他结果（没有要给的就不用叫醒他）
+  const faceGive = !!ctx?.phone && (!!ctx.phone.face?.includes(n) || !!ctx.phone.unready);
   const locked = pick
-    ? told
+    ? prior
+      ? `${who} 改成当面以前在手机上选的。`
+      : told
       ? `${who} 在手机上选的，结果已经发给他了。`
       : `${who} 在手机上选的。要换，点上面的「让他重选」。`
-    : on
+    : live
       ? `${who} 正在手机上选，选好会自动填到这里。`
       : null;
-  const text = pick
+  const text = prior
+    ? faceGive
+      ? `${who} 改成当面以前已经在手机上${answerText(o, prior)}（已填到下面）。轻拍 ${who} 的肩膀叫醒他，不用再让他指，直接给他下面的结果。`
+      : `${who} 改成当面以前已经在手机上${answerText(o, prior)}${seen ? '，也看完了结果' : ''}。不用再叫醒他，直接点「完成，下一步」。`
+    : pick
     ? `${who} 在手机上${answerText(o, pick)}（已填到下面）`
     : st === 'got'
         ? `已发到 ${who} 手机上，等他选…`
@@ -145,9 +158,9 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
           ? `已发出，还没到 ${who} 手机上（他可能锁屏了）`
           : `正在发到 ${who} 手机上…`;
   const view = on && (
-    <div className={`card stack${pick ? '' : ' card-warn'}`} style={{ gap: 6 }}>
+    <div className={`card stack${pick && !(prior && faceGive) ? '' : ' card-warn'}`} style={{ gap: 6 }}>
       <p>{text}</p>
-      <div className="row" style={{ gap: 8 }}>
+      {live && <div className="row" style={{ gap: 8 }}>
         {pick ? (
           told ? (
             <span className="dim">结果已经发给他了，这一夜不能再重选。</span>
@@ -168,20 +181,11 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
             />
           </>
         )}
-      </div>
+      </div>}
     </div>
   );
-  // 改成当面以前他已经在手机上选过：当面时不用再让他指（下面已经照他手机上选的填好）
-  const prior = !on && !o.off && room.code ? answerOf(room.acks, n, id) : undefined;
-  const priorText = prior ? `${who} 改成当面以前已经在手机上${answerText(o, prior)}，下面已经照这个填好：叫醒他以后，"让他指"那一句跳过，直接给他结果。` : null;
-  const setNote = ctx?.setNote;
-  useEffect(() => {
-    if (!setNote) return;
-    setNote(id, priorText);
-    return () => setNote(id, null);
-  }, [setNote, id, priorText]);
   // 等他在手机上选人时，说书人这边的选人格子先锁住；他选好以后，填着他选的人的格子也锁住（他的选择说书人不能改）
-  const waiting = on && !pick;
+  const waiting = live && !pick;
   const seats = pick && o.count > 0 ? (pick.skip ? [] : (pick.seats ?? [])) : null;
   const setLock = ctx?.setLock;
   const lockId = useId();
@@ -208,8 +212,11 @@ export interface PhoneItem {
 
 export function usePhoneSend(s: GameState, items: PhoneItem[]) {
   const room = useRoom();
-  const on = items.length > 0 && items.every((x) => room.phone(x.n));
-  const xs = on ? items.map((x) => ({ ...x, id: stepId(s, x.n, x.tag) })) : [];
+  const all = items.map((x) => ({ ...x, id: stepId(s, x.n, x.tag) }));
+  // 改成当面以前他已经在手机上看完了这一条（内容没变）：照手机上看过算，不再叫醒他
+  const seenBefore = (x: (typeof all)[number]) => !!room.code && statusOf(room, x.n, x.id, x.body) === 'read';
+  const on = items.length > 0 && all.every((x) => room.phone(x.n) || seenBefore(x));
+  const xs = on ? all : [];
   const sts = xs.map((x) => statusOf(room, x.n, x.id, x.body));
   const unsent = xs.filter((_, i) => sts[i] === 'none' || sts[i] === 'changed');
   const unread = xs.filter((_, i) => sts[i] !== 'read');
@@ -219,11 +226,11 @@ export function usePhoneSend(s: GameState, items: PhoneItem[]) {
   const hookId = useId();
   const ns = (f: (i: number) => boolean) => xs.filter((_, i) => f(i)).map((x) => x.n);
   // 还没选好要给什么（手动指定没填完）：没有可发的
-  const pub: PhonePub | null = on
+  const pub: PhonePub = on
     ? { sent: ns((i) => sts[i] !== 'none' && sts[i] !== 'changed'), changed: ns((i) => sts[i] === 'changed'), read: ns((i) => sts[i] === 'read') }
     : items.length === 0
       ? { sent: [], changed: [], read: [], unready: true }
-      : null;
+      : { sent: [], changed: [], read: [], face: items.map((x) => x.n) };
   const pubKey = JSON.stringify(pub);
   useLayoutEffect(() => {
     if (!setPhone) return;
@@ -290,6 +297,8 @@ type PhonePub = {
   read: number[];
   /** 还没选好要给什么 */
   unready?: boolean;
+  /** 这一步要当面给他结果的人（改成当面了、手机上也没看过） */
+  face?: number[];
 };
 /** 现在是第几夜第几步，以及这一步的发送状态（"你要做"和底部按钮看的是同一份） */
 export const StepCtx = createContext<{
@@ -299,9 +308,6 @@ export const StepCtx = createContext<{
   phone: PhonePub | null;
   setPhone: (id: string, p: PhonePub | null) => void;
   setLock: (id: string, l: AskLock | null) => void;
-  /** 改成当面以前他已经在手机上选过：步骤标题下面提醒一句 */
-  notes: Record<string, string>;
-  setNote: (id: string, text: string | null) => void;
   draft: Record<string, unknown>;
   setDraft: (k: string, v: unknown, initial: unknown) => void;
 } | null>(null);
@@ -354,7 +360,9 @@ export function StepProvider({ g, who, children }: { g: Game; who: number; child
   }, []);
   const all = Object.values(pubs);
   const cat = (k: 'sent' | 'changed' | 'read') => all.flatMap((x) => x[k]);
-  const phone = all.length ? { sent: cat('sent'), changed: cat('changed'), read: cat('read'), unready: all.every((x) => x.unready) } : null;
+  const phone = all.length
+    ? { sent: cat('sent'), changed: cat('changed'), read: cat('read'), unready: all.every((x) => x.unready), face: all.flatMap((x) => x.face ?? []) }
+    : null;
   const key = `${night}-${step}-${who}`;
   const [locks, setLocks] = useState<Record<string, AskLock>>({});
   const setLock = useCallback((id: string, l: AskLock | null) => {
@@ -365,16 +373,6 @@ export function StepProvider({ g, who, children }: { g: Game; who: number; child
         return rest;
       }
       return { ...xs, [id]: l };
-    });
-  }, []);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const setNote = useCallback((id: string, t: string | null) => {
-    setNotes((xs) => {
-      if (t) return xs[id] === t ? xs : { ...xs, [id]: t };
-      if (!(id in xs)) return xs;
-      const rest = { ...xs };
-      delete rest[id];
-      return rest;
     });
   }, []);
   const [start] = useState(() => Date.now());
@@ -397,7 +395,7 @@ export function StepProvider({ g, who, children }: { g: Game; who: number; child
       }
     : null;
   return (
-    <StepCtx.Provider value={{ night, step, key, phone, setPhone, setLock, notes, setNote, draft: g.s.ns!.draft ?? {}, setDraft }}>
+    <StepCtx.Provider value={{ night, step, key, phone, setPhone, setLock, draft: g.s.ns!.draft ?? {}, setDraft }}>
       <PageStartCtx.Provider value={start}>
         <PickLockCtx.Provider value={lock}>{children}</PickLockCtx.Provider>
       </PageStartCtx.Provider>
@@ -648,13 +646,3 @@ export function idleDue(s: GameState, r: Pick<HostRoom, 'code' | 'seats' | 'msgs
     .map((x) => x.n);
 }
 
-/** 步骤标题下面的提醒（改成当面以前他已经在手机上选过） */
-export function StepNotes() {
-  const ctx = useContext(StepCtx);
-  const list = Object.values(ctx?.notes ?? {});
-  return list.map((t) => (
-    <p key={t} className="card card-warn">
-      {t}
-    </p>
-  ));
-}

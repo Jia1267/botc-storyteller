@@ -4,7 +4,7 @@ import { balance, recommend } from '../engine/balance';
 import {
   aliveNeighbors, believedRole, drunkActive, circleOrder, inPlay, demonSeat, diedOnDay, seatOf, isDemonSeat, isEvil, isPoisoned, lilMonsta, malfunction, mustLie, scriptOf, seatLabel, seatName,
   teamOf, townsfolkNeighbors, lookEvil,
-  falseWhy, TRAVELLER_BASE,
+  TRAVELLER_BASE,
 } from '../engine/core';
 import {
   completeSlot, currentSlot, demonKillPreview, effectiveSlot, fangguJumps, goonInformed, goonTriggered, godfatherOutsiders, hadikhiaPreview, minionSeats, notWakingTonight,
@@ -35,7 +35,7 @@ import { GrimoirePanel, spyRows } from './Grimoire';
 import { Icon } from './icons';
 import { KlutzPrompt, MoonchildPrompt, PixiePrompt, promptPending } from './Prompts';
 import { useRoom } from './room/hostRoom';
-import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepNotes, StepProvider, StepScope, useStepState } from './room/nightRoom';
+import { NightPhones, PhoneBar, StepBar, infoTo, phonesOn, useInfoUnread, useNightUnread, usePhoneAsk, usePhoneOn, usePhoneSend, type PhoneItem, SendLine, StepProvider, StepScope, useStepState } from './room/nightRoom';
 
 interface StepProps {
   g: Game;
@@ -93,7 +93,6 @@ export function NightScreen({ g }: { g: Game }) {
           )
         ) : (
           <>
-            <StepNotes />
             <SlotBody g={g} s={s} slot={eff} actor={actor} />
           </>
         )}
@@ -167,6 +166,7 @@ export function MiniGrimoire({ s, onOpen }: { s: GameState; onOpen: () => void }
 }
 
 function ActorLine({ s, actor, slot }: { s: GameState; actor: Seat; slot: SlotId }) {
+  // 改成当面以前已经在手机上看完这一步的，也算"轮到"（不用叫醒）
   const phones = usePhoneOn(actor.n);
   const flags: ReactNode[] = [];
   if (actor.role === 'drunk') flags.push(<span key="d" className="chip chip-warn">其实是酒鬼：能力无效，可以给假信息</span>);
@@ -698,11 +698,13 @@ function DawnStep({ g, s }: { g: Game; s: GameState }) {
   const waiting = !s.winner && !!infoLeft?.length;
   // 有人没用手机：他整夜闭着眼，天亮要叫他睁眼
   const room = useRoom();
-  const mixed = !!unread && s.seats.some((x) => !x.left && !room.phone(x.n));
+  // 全部改成当面了：照没有房间的说法
+  const anyPhone = !!unread && s.seats.some((x) => !x.left && room.phone(x.n));
+  const mixed = anyPhone && s.seats.some((x) => !x.left && !room.phone(x.n));
   return (
     <>
       <SayBox
-        lines={dawnLines(deaths, s.style, { fear: s.fearAnnounce, leviathanDay: lev ? s.night : undefined, hadikhia: s.ns!.hadikhia, banshee, revived: s.ns!.revived, phones: !!unread, mixed })}
+        lines={dawnLines(deaths, s.style, { fear: s.fearAnnounce, leviathanDay: lev ? s.night : undefined, hadikhia: s.ns!.hadikhia, banshee, revived: s.ns!.revived, phones: anyPhone, mixed })}
         title="对所有人说"
       />
       <DoBox
@@ -725,7 +727,7 @@ function DawnStep({ g, s }: { g: Game; s: GameState }) {
           </p>
         </div>
       )}
-      {unread && (
+      {anyPhone && (
         <p className="dim">
           {infoLeft?.length
             ? `还在等 ${seatsText(infoLeft)} 看完今晚的信息。`
@@ -1997,7 +1999,7 @@ function GodfatherStep({ g, s, actor }: StepProps) {
   const outs = bad && lie ? fake : real;
   const choose = bad && (real.length > 0 || fake.length > 0) && (
     <div className="stack" style={{ gap: 6 }}>
-      <p className="dim">{falseWhy(s, actor.n, 'godfather') || '他能力无效'}：可以给假的。</p>
+      <p className="dim">给他真的还是假的？</p>
       <TwoChoice
         value={lie}
         onChange={setLie}

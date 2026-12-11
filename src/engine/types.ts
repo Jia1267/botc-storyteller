@@ -292,6 +292,8 @@ export interface GameState {
   butcherFrom?: number;
   /** 屠夫再提名之前，今天已经处决的人 */
   butcherPrev?: number | null;
+  /** 哪一天屠夫再提名没人上台（结果页不用再宣布一次处决） */
+  butcherNone?: number;
   /** 笑匠白天点的人（今晚不会被换角色） */
   cackleSafe: { seat: number; day: number } | null;
   /** 侏儒的伙伴 */

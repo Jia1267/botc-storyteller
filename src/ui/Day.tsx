@@ -527,7 +527,9 @@ function DayResult({ g }: { g: Game }) {
           <h2>{s.winner ? '游戏结束' : '白天结束'}</h2>
         </div>
         <SwNotice s={s} />
-        {s.executed !== undefined && (
+        {s.butcherNone === s.night && typeof s.executed === 'number' ? (
+          <SayBox lines={[`屠夫这次的提名没有人上处决台。今天被处决的还是 ${seatName(s.executed)}。`]} title="对所有人说" />
+        ) : s.executed !== undefined && (
           <SayBox lines={executionLines(s.executed, s.style, s.executed !== null && seatOf(s, s.executed).alive)} title="对所有人说" />
         )}
         {typeof s.executed === 'number' && seatOf(s, s.executed).role === 'bard' && !seatOf(s, s.executed).alive && !s.seats.some((y) => y.alive && y.role === 'bard') && (() => {
@@ -1415,7 +1417,7 @@ function NomSheet({ g, onClose, initial }: { g: Game; onClose: () => void; initi
         ) : (
           <SeatPicker s={s} selected={t} max={1} onChange={setT} disabled={s.seats.filter(isTraveller).map((x) => x.n)} />
         )}
-        <div className="dim">举手的票数（数完填进来；算 3 票、负票的人按实际算）</div>
+        <div className="dim">举手的票数（数完填进来{Object.keys(s.voteMods).length ? '；今天算 3 票、算负票的人按实际算' : ''}）</div>
         <div className="stepper">
           <button className="btn btn-ghost" aria-label="少一票" onClick={() => step(-1)}>
             <Icon name="minus" />

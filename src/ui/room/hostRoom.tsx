@@ -258,19 +258,16 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
     loadApi().then((api) => Promise.all(missKey.split(',').map((n) => api.setRoleCard(code, Number(n), cards[Number(n)]))).catch(() => {}));
   }, [ai, code, missKey]);
   const pending = !ai && (phase === 'night' || phase === 'day') ? missing : [];
-  // 同一台手机（同一个匿名身份）换了座位：记下它之前坐的是几号，确认入座时给说书人看
-  const lastSeat = useRef<Record<string, number>>({});
-  const movedFrom = useMemo(() => {
-    const out: Record<number, number> = {};
-    for (const [k, x] of Object.entries(seats)) {
-      const prev = lastSeat.current[x.uid];
-      if (prev !== undefined && prev !== Number(k)) out[Number(k)] = prev;
-    }
-    for (const [k, x] of Object.entries(seats)) lastSeat.current[x.uid] = Number(k);
-    return out;
-  }, [seats]);
-  const movedRef = useRef<Record<number, number>>({});
-  Object.assign(movedRef.current, movedFrom);
+  // 每个座位拿到身份时是哪台手机（匿名身份）：中途有人坐进来，拿它比——坐回自己原来的座位不提醒，坐到别人的座位才提醒
+  const owner = useRef<Record<number, string>>({});
+  for (const [k, x] of Object.entries(seats)) if (hasRole[k]) owner.current[Number(k)] = x.uid;
+  const movedFrom: Record<number, number> = {};
+  for (const n of pending) {
+    const uid = seats[n]?.uid;
+    if (!uid || owner.current[n] === uid) continue;
+    const m = Object.entries(owner.current).find(([k, u]) => u === uid && Number(k) !== n);
+    if (m) movedFrom[n] = Number(m[0]);
+  }
 
   // 结束后：数 MVP 票，只公开票数（已经点了新开一局就不再写：那时正在清上一局，写回去会给玩家留下残缺的复盘）
   useEffect(() => {
@@ -302,7 +299,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
       setFace: (ns) => onFace?.([...new Set(ns)].sort((a, b) => a - b)),
       phone: (n) => !!code && meta?.phase === 'game' && !!seats[n] && !!hasRole[n] && !face.includes(n),
       pending,
-      movedFrom: movedRef.current,
+      movedFrom,
       admit: async (n) => {
         const card = latestCards.current?.[n];
         if (!code || !card) throw new Error('no card');
@@ -311,7 +308,9 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
           setErr(api.roomError(e));
           throw e;
         });
-        delete movedRef.current[n];
+        // 确认是他本人：这台手机就是这个座位的了；改成当面过的也改回手机
+        owner.current[n] = seats[n]?.uid ?? owner.current[n];
+        if (face.includes(n)) onFace?.(face.filter((x) => x !== n));
       },
       open: async () => {
         setBusy(true);
@@ -676,7 +675,7 @@ export function RoomJoinAlert() {
             {seatLabel(n)} 刚用手机坐进了房间{room.seats[n]?.name ? `（${room.seats[n].name}）` : ''}。确认是 {seatLabel(n)} 本人，再把他的身份发到这台手机上。
           </p>
           {room.movedFrom[n] !== undefined && room.movedFrom[n] !== n && (
-            <p className="evil">注意：这台手机刚才坐的是 {seatLabel(room.movedFrom[n])}。看清楚是不是 {seatLabel(n)} 本人。</p>
+            <p className="evil">注意：这台手机开局时坐的是 {seatLabel(room.movedFrom[n])}。看清楚是不是 {seatLabel(n)} 本人。</p>
           )}
           <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
             {/* 发身份收不回来：要点两下；让他离座随时可以重来，点一下就行 */}

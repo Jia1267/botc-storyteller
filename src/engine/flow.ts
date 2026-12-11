@@ -1841,6 +1841,7 @@ export function execute(s: GameState, n: number | null, cause = '被处决', opt
   // 屠夫再提名没人上台：今天已经处决过人了，照原来的处决结果（不算"今天没人被处决"）
   if (n === null && isButcherRetry(s)) {
     s.executed = s.butcherPrev;
+    s.butcherNone = s.night;
     addLog(s, 'day', '屠夫再提名，这次没有人被处决');
     return;
   }
