@@ -21,8 +21,8 @@ export const phonesOn = (room: HostRoom) => !!room.code && room.meta?.phase === 
 /** n 号这一步走手机（改成当面以前已经在手机上看完这一步的，也照手机上看过算） */
 export function usePhoneOn(n: number | undefined) {
   const room = useRoom();
-  const read = useContext(StepCtx)?.phone?.read;
-  return n !== undefined && (room.phone(n) || !!read?.includes(n));
+  const p = useContext(StepCtx)?.phone;
+  return n !== undefined && (room.phone(n) || !!p?.read.includes(n) || !!p?.done?.includes(n));
 }
 
 type Status = 'none' | 'changed' | 'sent' | 'got' | 'read';
@@ -133,10 +133,25 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
 
   const who = seatName(n);
   // 这一步的结果已经发给他了：不能再重选（不然一夜能拿两次信息）
-  const told = !!ctx?.phone && (ctx.phone.sent.includes(n) || ctx.phone.read.includes(n));
+  // 记在这一步里：发出去以后又收回（他手机不行）、再改回手机，也不能再重选
+  const toldNow = !!ctx?.phone && (ctx.phone.sent.includes(n) || ctx.phone.read.includes(n));
+  const [toldOnce, setToldOnce] = useStepState<boolean>(`told:${id}`, false);
+  useEffect(() => {
+    if (live && toldNow && !toldOnce) setToldOnce(true);
+  }, [live, toldNow, toldOnce, setToldOnce]);
+  const told = toldNow || toldOnce;
   const seen = !!ctx?.phone?.read.includes(n);
   // 改成当面以后这一步还要当面给他结果（没有要给的就不用叫醒他）
-  const faceGive = !!ctx?.phone && (!!ctx.phone.face?.includes(n) || !!ctx.phone.unready);
+  const faceGive = !!ctx?.phone?.face?.includes(n);
+  // 他选过了、这一步也没有要当面给他的：标题写"轮到"，不叫醒
+  const setPhone = ctx?.setPhone;
+  const pubId = useId();
+  const noWake = !!prior && !faceGive;
+  useLayoutEffect(() => {
+    if (!setPhone) return;
+    setPhone(pubId, noWake ? { sent: [], changed: [], read: [], done: [n] } : null);
+    return () => setPhone(pubId, null);
+  }, [setPhone, pubId, noWake, n]);
   const locked = pick
     ? prior
       ? `${who} 改成当面以前在手机上选的。`
@@ -299,6 +314,8 @@ type PhonePub = {
   unready?: boolean;
   /** 这一步要当面给他结果的人（改成当面了、手机上也没看过） */
   face?: number[];
+  /** 改成当面了，但这一步在手机上已经做完（选过人、没有结果要给）：不用叫醒 */
+  done?: number[];
 };
 /** 现在是第几夜第几步，以及这一步的发送状态（"你要做"和底部按钮看的是同一份） */
 export const StepCtx = createContext<{
@@ -361,7 +378,7 @@ export function StepProvider({ g, who, children }: { g: Game; who: number; child
   const all = Object.values(pubs);
   const cat = (k: 'sent' | 'changed' | 'read') => all.flatMap((x) => x[k]);
   const phone = all.length
-    ? { sent: cat('sent'), changed: cat('changed'), read: cat('read'), unready: all.every((x) => x.unready), face: all.flatMap((x) => x.face ?? []) }
+    ? { sent: cat('sent'), changed: cat('changed'), read: cat('read'), unready: all.every((x) => x.unready), face: all.flatMap((x) => x.face ?? []), done: all.flatMap((x) => x.done ?? []) }
     : null;
   const key = `${night}-${step}-${who}`;
   const [locks, setLocks] = useState<Record<string, AskLock>>({});

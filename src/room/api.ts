@@ -173,7 +173,8 @@ export const watchMeta = (code: string, cb: (m: RoomMeta | null) => void, onErr?
   onValue(ref(db, roomPath(code, 'meta')), (s) => cb(s.val()), onErr);
 
 export const watchSeats = (code: string, cb: (seats: Record<string, SeatInfo>) => void, onErr?: (e: Error) => void) =>
-  onValue(ref(db, roomPath(code, 'seats')), (s) => cb(s.val() ?? {}), onErr);
+  // 没有人（只剩断线时写下的"不在线"标记）的座位不算坐着
+  onValue(ref(db, roomPath(code, 'seats')), (s) => cb(Object.fromEntries(Object.entries((s.val() ?? {}) as Record<string, SeatInfo>).filter(([, x]) => !!x?.uid))), onErr);
 
 /** 本机时钟和服务器差多少毫秒（倒计时大家按服务器时间算，手机时间不准也不怕） */
 export const watchOffset = (cb: (ms: number) => void) => onValue(ref(db, '.info/serverTimeOffset'), (s) => cb(Number(s.val()) || 0));
@@ -186,7 +187,8 @@ export const watchConnected = (cb: (on: boolean) => void) => onValue(ref(db, '.i
 /** 占座：座位空着才坐得上（两个人同时点同一个座位，只有一个人成功） */
 export async function claimSeat(code: string, n: number, uid: string, name: string): Promise<boolean> {
   const res = await runTransaction(ref(db, roomPath(code, 'seats', n)), (cur: SeatInfo | null) => {
-    if (cur && cur.uid !== uid) return undefined;
+    // 只剩"不在线"标记、没有人的座位算空的
+    if (cur && cur.uid && cur.uid !== uid) return undefined;
     return { uid, name: name.trim().slice(0, 12), online: true };
   });
   return res.committed;
@@ -200,9 +202,14 @@ export const leaveSeat = async (code: string, n: number) => {
 /** 坐下以后：在线就亮绿点，断线（锁屏、关网页）自动变灰；重连后再亮 */
 export function keepOnline(code: string, n: number): () => void {
   const online = ref(db, roomPath(code, 'seats', n, 'online'));
-  return watchConnected((on) => {
+  const off = watchConnected((on) => {
     if (on) onDisconnect(online).set(false).then(() => set(online, true)).catch(() => {});
   });
+  // 离开这个座位（被说书人空出、换座）：撤掉断线时写"不在线"的安排，不然断线时会在空座位上写出一个没人的"有人了"
+  return () => {
+    off();
+    onDisconnect(online).cancel().catch(() => {});
+  };
 }
 
 /** 自己座位上的角色卡和消息 */

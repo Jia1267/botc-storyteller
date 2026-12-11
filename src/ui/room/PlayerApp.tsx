@@ -207,12 +207,17 @@ function PickSeat({ code, uid, meta, seats, stray, kicked }: { code: string; uid
     setBusy(false);
   };
   const lobby = meta.phase === 'lobby';
+  // 这局拿到身份时坐的座位（本机记的）
+  const home = loadLive(code)?.seat ?? null;
   return (
     <div className="stack">
       <h2 style={{ margin: 0 }}>你坐在几号？</h2>
       {kicked !== null && (
         <p className="card card-warn">
-          说书人让你离开了 {seatLabel(kicked)}（可能是你的手机断线太久，或者说书人没认出是你）。确实是你的座位的话，先当面跟说书人说一声，再点它坐回去。
+          说书人让你离开了 {seatLabel(kicked)}（可能是你的手机断线太久，或者说书人没认出是你）。
+          {home !== null && home !== kicked
+            ? `这台手机开局时坐的是 ${seatLabel(home)}：先当面跟说书人说一声，再点 ${seatLabel(home)}坐回去。`
+            : '确实是你的座位的话，先当面跟说书人说一声，再点它坐回去。'}
         </p>
       )}
       <p className="muted">
@@ -267,12 +272,15 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
     if (meta.phase === 'game' && role) saveLive({ code, seat, role, at: Date.now() });
     else if (meta.phase !== 'game') saveLive(null);
   }, [code, seat, role, meta.phase]);
+  // 刚坐下时服务器可能还没认这个座位（读不到自己的信箱）：过一秒再读，读几次都不行才报错
+  const [tries, setTries] = useState(0);
   useEffect(
     () =>
       watchPrivate(
         code,
         seat,
         (p) => {
+          setErr(null);
           setLoaded(true);
           setRole(p.role);
           setEnd(p.end);
@@ -285,9 +293,12 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
               gotMsg(code, seat, m.id).catch(() => got.current.delete(msgKey(m)));
             }
         },
-        (e) => setErr(roomError(e)),
+        (e) => {
+          if (tries < 5) setTimeout(() => setTries((x) => x + 1), 1000);
+          else setErr(roomError(e));
+        },
       ),
-    [code, seat],
+    [code, seat, tries],
   );
 
   const markSeen = (keys: string[]) =>

@@ -79,6 +79,8 @@ export interface HostRoom {
   phone(n: number): boolean;
   /** 游戏中刚用手机坐进来、身份还没给他的座位：说书人确认是本人以后才发 */
   pending: number[];
+  /** 同一台设备上另一个页面也开着这个房间（两个页面会互相改） */
+  twin: boolean;
   /** 这个座位上的手机之前坐的是几号（换过座位才有） */
   movedFrom: Record<number, number>;
   /** 确认是本人：把身份发到他手机上 */
@@ -258,6 +260,30 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
     loadApi().then((api) => Promise.all(missKey.split(',').map((n) => api.setRoleCard(code, Number(n), cards[Number(n)]))).catch(() => {}));
   }, [ai, code, missKey]);
   const pending = !ai && (phase === 'night' || phase === 'day') ? missing : [];
+  // 同一台设备上开了两个说书人页面、都连着这个房间：互相报一声，提醒关掉一个
+  const [twin, setTwin] = useState(false);
+  useEffect(() => {
+    if (!code || typeof BroadcastChannel === 'undefined') return;
+    const me = Math.random().toString(36).slice(2);
+    const ch = new BroadcastChannel('botc-host');
+    let last = 0;
+    ch.onmessage = (e) => {
+      if (e.data?.code === code && e.data.id !== me) {
+        last = Date.now();
+        setTwin(true);
+      }
+    };
+    const ping = () => ch.postMessage({ code, id: me });
+    ping();
+    const t = setInterval(() => {
+      ping();
+      if (last && Date.now() - last > 5000) setTwin(false);
+    }, 2000);
+    return () => {
+      clearInterval(t);
+      ch.close();
+    };
+  }, [code]);
   // 每个座位拿到身份时是哪台手机（匿名身份）：中途有人坐进来，拿它比——坐回自己原来的座位不提醒，坐到别人的座位才提醒
   const owner = useRef<Record<number, string>>({});
   for (const [k, x] of Object.entries(seats)) if (hasRole[k]) owner.current[Number(k)] = x.uid;
@@ -296,9 +322,23 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
         if (code) save({ ...saved, code, shown: [...new Set([...(saved?.shown ?? []), n])] });
       },
       face,
-      setFace: (ns) => onFace?.([...new Set(ns)].sort((a, b) => a - b)),
+      setFace: (ns) => {
+        const next = [...new Set(ns)].sort((a, b) => a - b);
+        onFace?.(next);
+        // 告诉他本人：手机上的消息收走了也知道为什么，接下来等说书人当面找他
+        if (!code || meta?.phase !== 'game') return;
+        const add = next.filter((n) => !face.includes(n) && seats[n] && hasRole[n]);
+        const back = face.filter((n) => !next.includes(n) && seats[n] && hasRole[n]);
+        loadApi().then((api) => {
+          for (const n of add)
+            api.sendMsg(code, n, `F-${Date.now()}-${n}`, { card: { title: '说书人改成当面找你', big: [], lines: ['这局接下来说书人会当面处理你的事：夜里低着头或闭着眼，等他轻拍你。手机上还没看完的消息已经收回，他会当面给你。'] } }, false).catch(() => {});
+          for (const n of back)
+            api.sendMsg(code, n, `F-${Date.now()}-${n}`, { card: { title: '改回手机了', big: [], lines: ['接下来说书人会把消息发到你的手机上。'] } }, false).catch(() => {});
+        });
+      },
       phone: (n) => !!code && meta?.phase === 'game' && !!seats[n] && !!hasRole[n] && !face.includes(n),
       pending,
+      twin,
       movedFrom,
       admit: async (n) => {
         const card = latestCards.current?.[n];
@@ -385,7 +425,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
         await api.setAi(code, ai).catch((e) => setErr(api.roomError(e)));
       },
     }),
-    [code, meta, rawMeta, seats, seatsIn, acks, msgs, online, err, busy, saved, seatNs, title, save, face, onFace, hasRole, pending.join()], // eslint-disable-line react-hooks/exhaustive-deps
+    [code, meta, rawMeta, seats, seatsIn, acks, msgs, online, err, busy, saved, seatNs, title, save, face, onFace, hasRole, pending.join(), twin], // eslint-disable-line react-hooks/exhaustive-deps
   );
   return <RoomCtx.Provider value={value}>{children}</RoomCtx.Provider>;
 }
@@ -564,10 +604,14 @@ function SeatList({ seatNs, status }: { seatNs: number[]; status?: (n: number) =
             <span style={{ width: 10, height: 10, borderRadius: 5, flex: 'none', background: x ? (x.online ? 'var(--good)' : 'var(--text-3)') : 'transparent', border: '1px solid var(--text-3)' }} />
             <span className="grow">
               {seatLabel(n)} {x ? x.name || '' : <span className="dim">{room.meta && room.meta.phase !== 'lobby' ? '没用手机（当面）' : '没人'}</span>}
-              {x && <span className="dim">{room.meta?.phase === 'game' && room.face.includes(n) ? ' · 改成当面了' : x.online ? ' · 在线' : ' · 断线'}</span>}
+              {x && (
+                <span className="dim">
+                  {room.pending.includes(n) ? ' · 刚坐进来，等你确认是本人' : room.meta?.phase === 'game' && room.face.includes(n) ? ' · 改成当面了' : x.online ? ' · 在线' : ' · 断线'}
+                </span>
+              )}
             </span>
             {status?.(n)}
-            {x && !status && room.meta?.phase === 'game' && (
+            {x && !status && room.meta?.phase === 'game' && !room.pending.includes(n) && (
               <button className="btn btn-ghost btn-sm" onClick={() => room.setFace(room.face.includes(n) ? room.face.filter((y) => y !== n) : [...room.face, n])}>
                 {room.face.includes(n) ? '改回手机' : '改成当面'}
               </button>
@@ -666,9 +710,10 @@ export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
 export function RoomJoinAlert() {
   const room = useRoom();
   const ui = useUi();
-  if (!room.pending.length) return null;
+  if (!room.pending.length && !room.twin) return null;
   return (
     <div className="stack" style={{ gap: 8, padding: '8px 16px' }}>
+      {room.twin && <p className="card card-warn">这台设备上还有另一个页面也开着房间 {room.code}，两个页面会互相改。关掉其中一个，只留正在用的这个。</p>}
       {room.pending.map((n) => (
         <div key={n} className="card card-warn stack" style={{ gap: 8 }}>
           <p>

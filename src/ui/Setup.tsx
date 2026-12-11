@@ -655,7 +655,7 @@ function TravellersCard({ g, onAdd }: { g: Game; onAdd: () => void }) {
             <b>{seatName(t.n)}</b>：{roleName(t.role)}（
             <span className={t.traveller!.alignment === 'evil' ? 'evil' : 'good'}>{t.traveller!.alignment === 'evil' ? '邪恶' : '善良'}</span>），坐在 {seatName(t.traveller!.after)} 旁边
           </span>
-          <button className="btn btn-outline btn-sm" onClick={() => g.commit((st) => removeTravellerAtSetup(st, t.n))}>
+          <button className="btn btn-outline btn-sm" style={{ flex: 'none', whiteSpace: 'nowrap' }} onClick={() => g.commit((st) => removeTravellerAtSetup(st, t.n))}>
             删除
           </button>
         </div>

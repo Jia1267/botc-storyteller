@@ -141,6 +141,7 @@ p { margin: 0; }
 .btn-block { width: 100%; }
 /* 二次确认按钮：等第二下时换成提醒色 */
 .btn.armed { border-color: var(--warn); color: var(--warn); }
+.btn.armed.wait { opacity: 0.6; }
 .btn-primary.armed { background: var(--surface-2); }
 .btn-danger.armed { background: var(--evil); border-color: var(--evil); color: #1c0a08; }
 

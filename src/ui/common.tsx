@@ -248,11 +248,12 @@ const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((
 /** 两次点击才生效的危险按钮 */
 export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn btn-danger btn-block', ariaLabel }: { label: string; confirmLabel: string; onConfirm: () => void; className?: string; ariaLabel?: string }) {
   const [armed, setArmed] = useState(false);
-  // 第二下要隔开半秒才算：手指一抖连点两下不会直接生效。这半秒按钮变灰，看得出还不能点
+  // 第二下要隔开一小会儿才算：手指一抖连点两下不会直接生效（0.35 秒：比连点慢、比有意点第二下快）。
+  // 这段时间按钮变灰（不设 disabled，免得读屏把它读成"不可用"），点了不生效
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (!armed) return;
-    const a = setTimeout(() => setReady(true), 500);
+    const a = setTimeout(() => setReady(true), 350);
     // 10 秒内点第二下：犹豫一下、看一眼桌上也来得及
     const b = setTimeout(() => {
       setArmed(false);
@@ -264,7 +265,15 @@ export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn
     };
   }, [armed]);
   return (
-    <button className={`${className}${armed ? ' armed' : ''}`} disabled={armed && !ready} aria-label={armed ? undefined : ariaLabel} onClick={() => (!armed ? setArmed(true) : ready && onConfirm())}>
+    <button
+      className={`${className}${armed ? ' armed' : ''}${armed && !ready ? ' wait' : ''}`}
+      aria-disabled={armed && !ready}
+      aria-label={armed ? undefined : ariaLabel}
+      onClick={() => {
+        if (!armed) setArmed(true);
+        else if (ready) onConfirm();
+      }}
+    >
       {armed ? confirmLabel : label}
     </button>
   );
