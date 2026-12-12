@@ -331,9 +331,9 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
         const back = face.filter((n) => !next.includes(n) && seats[n] && hasRole[n]);
         loadApi().then((api) => {
           for (const n of add)
-            api.sendMsg(code, n, `F-${Date.now()}-${n}`, { card: { title: '说书人改成当面找你', big: [], lines: ['这局接下来说书人会当面处理你的事：夜里低着头或闭着眼，等他轻拍你。手机上还没看完的消息已经收回，他会当面给你。'] } }, false).catch(() => {});
+            api.sendMsg(code, n, `F-${n}`, { card: { title: '说书人改成当面找你', big: [], ability: '这局接下来说书人会当面处理你的事：夜里低着头或闭着眼，等他轻拍你。手机上还没看完的消息已经收回，他会当面给你。' } }, false).catch(() => {});
           for (const n of back)
-            api.sendMsg(code, n, `F-${Date.now()}-${n}`, { card: { title: '改回手机了', big: [], lines: ['接下来说书人会把消息发到你的手机上。'] } }, false).catch(() => {});
+            api.sendMsg(code, n, `F-${n}`, { card: { title: '改回手机了', big: [], ability: '接下来说书人会把消息发到你的手机上。' } }, false).catch(() => {});
         });
       },
       phone: (n) => !!code && meta?.phase === 'game' && !!seats[n] && !!hasRole[n] && !face.includes(n),
@@ -401,6 +401,8 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
         const api = await loadApi();
         // 改了已经到他手机上的信息、或者让他重选：手机上标出来（"以这条为准" / "说书人请你重新选一次"）
         const fix = old?.ask ? !!answerOf(acks ?? {}, n, id) : !!old?.fix || (changed && reached);
+        // 改成当面/改回手机的说明只是通知：说书人发来新消息就收起，不挡在新消息前面
+        if (id !== `F-${n}` && msgs?.[n]?.[`F-${n}`]) api.clearMsg(code, n, `F-${n}`).catch(() => {});
         await api.sendMsg(code, n, id, body, fix).catch((e) => setErr(api.roomError(e)));
       },
       unsend: async (n, id) => {
@@ -713,7 +715,7 @@ export function RoomJoinAlert() {
   if (!room.pending.length && !room.twin) return null;
   return (
     <div className="stack" style={{ gap: 8, padding: '8px 16px' }}>
-      {room.twin && <p className="card card-warn">这台设备上还有另一个页面也开着房间 {room.code}，两个页面会互相改。关掉其中一个，只留正在用的这个。</p>}
+      {room.twin && <p className="card card-warn">这台设备上还有另一个页面也开着房间 {room.code}，两个页面会互相改。两个页面都会显示这句：留下你手上正在用的这个页面，关掉另一个（其它标签页里的）。</p>}
       {room.pending.map((n) => (
         <div key={n} className="card card-warn stack" style={{ gap: 8 }}>
           <p>
@@ -726,7 +728,7 @@ export function RoomJoinAlert() {
             {/* 发身份收不回来：要点两下；让他离座随时可以重来，点一下就行 */}
             <ConfirmButton
               className="btn btn-primary grow"
-              label="是他本人：发身份"
+              label="是他：发身份"
               confirmLabel="再点：发身份"
               onConfirm={() =>
                 room.admit(n).then(
@@ -736,7 +738,7 @@ export function RoomJoinAlert() {
               }
             />
             <button className="btn btn-ghost grow" onClick={() => room.free(n)}>
-              不是：让他离座
+              不是他：离座
             </button>
           </div>
         </div>

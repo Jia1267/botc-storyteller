@@ -520,7 +520,7 @@ function DuskStep({ g, s }: { g: Game; s: GameState }) {
   const sleepers = notWakingTonight(s);
   const away = phones ? s.seats.filter((x) => !x.left && room.phone(x.n) && !room.seats[x.n].online).map((x) => x.n) : [];
   // 没坐进房间的、改成当面的：都当面
-  const noPhone = phones ? s.seats.filter((x) => !x.left && !room.phone(x.n)).map((x) => x.n) : [];
+  const noPhone = phones ? s.seats.filter((x) => !x.left && x.alive && !room.phone(x.n)).map((x) => x.n) : [];
   return (
     <>
       <SayBox lines={phones ? (noPhone.length ? mixedDuskLines(s.style) : phoneDuskLines(s.style)) : slotLines('dusk', s.style)} title="对所有人说" />

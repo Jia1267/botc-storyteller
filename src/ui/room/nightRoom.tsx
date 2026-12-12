@@ -84,9 +84,14 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   // live：这一步真的走手机。prior：他改成当面以前已经在手机上选过了——照他选的，不再让他指
   const live = !o.off && room.phone(n);
   const id = stepId(s, n, o.tag ?? 'pick');
-  const prior = !live && !o.off && !!room.code ? answerOf(room.acks, n, id) : undefined;
+  // 这一步的结果已经给过他（记在这一步里，不跟着座位走）：之后座位被空出、他坐回来，房间里他的回答没了，也照这一步记下的回答
+  const [toldOnce, setToldOnce] = useStepState<boolean>(`told:${id}`, false);
+  const [applied, setApplied] = useStepState<string>(`ask:${id}`, '');
+  const ledger = room.code && !o.off ? answerOf(room.acks, n, id) : undefined;
+  const kept: PickAnswer | undefined = !ledger && toldOnce && applied ? JSON.parse(applied) : undefined;
+  const prior = !live && !o.off && !!room.code ? (ledger ?? kept) : undefined;
   const on = live || !!prior;
-  const pick = on ? answerOf(room.acks, n, id) : undefined;
+  const pick = on ? (ledger ?? kept) : undefined;
   const body = (): MsgBody => ({
     card: { title: o.title, big: [], lines: o.lines, ability: o.ability, rows: o.rows },
     ask: {
@@ -114,14 +119,13 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   latest.current = { room, body, onPick };
 
   useEffect(() => {
-    if (!live || !room.ready || st !== 'none') return;
+    if (!live || !room.ready || st !== 'none' || kept) return;
     if (raw === 'changed') resent.add(bodyKey);
     sendOnce(latest.current.room, n, id, latest.current.body());
   }, [live, room.ready, st, raw, bodyKey, n, id]);
 
   // 他的回答：新的回答来了才填一次（记下填过哪一份，刷新、撤销回来不再重填，免得把这一步里跟着它的其它选择清掉）
   const pk = pick ? JSON.stringify(pick) : '';
-  const [applied, setApplied] = useStepState<string>(`ask:${id}`, '');
   // 他的回答没了（说书人点了"让他重选"）：先清空填进去的，等他重新选，免得下面还照旧的回答说"发给他"
   const ready = room.ready;
   useEffect(() => {
@@ -135,7 +139,6 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   // 这一步的结果已经发给他了：不能再重选（不然一夜能拿两次信息）
   // 记在这一步里：发出去以后又收回（他手机不行）、再改回手机，也不能再重选
   const toldNow = !!ctx?.phone && (ctx.phone.sent.includes(n) || ctx.phone.read.includes(n));
-  const [toldOnce, setToldOnce] = useStepState<boolean>(`told:${id}`, false);
   useEffect(() => {
     if (live && toldNow && !toldOnce) setToldOnce(true);
   }, [live, toldNow, toldOnce, setToldOnce]);
@@ -156,7 +159,7 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
     ? prior
       ? `${who} 改成当面以前在手机上选的。`
       : told
-      ? `${who} 在手机上选的，结果已经发给他了。`
+      ? `${who} 在手机上选的，结果${toldNow ? '已经发给他了' : '给过他一次了'}。`
       : `${who} 在手机上选的。要换，点上面的「让他重选」。`
     : live
       ? `${who} 正在手机上选，选好会自动填到这里。`
@@ -164,7 +167,7 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   const text = prior
     ? faceGive
       ? `${who} 改成当面以前已经在手机上${answerText(o, prior)}（已填到下面）。轻拍 ${who} 的肩膀叫醒他，不用再让他指，直接给他下面的结果。`
-      : `${who} 改成当面以前已经在手机上${answerText(o, prior)}${seen ? '，也看完了结果' : ''}。不用再叫醒他，直接点「完成，下一步」。`
+      : `${who} 改成当面以前已经在手机上${answerText(o, prior)}${seen ? '，也看完了结果' : ''}。不用再叫醒他，直接点最下面的按钮进下一步。`
     : pick
     ? `${who} 在手机上${answerText(o, pick)}（已填到下面）`
     : st === 'got'
@@ -178,7 +181,7 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
       {live && <div className="row" style={{ gap: 8 }}>
         {pick ? (
           told ? (
-            <span className="dim">结果已经发给他了，这一夜不能再重选。</span>
+            <span className="dim">{toldNow ? '结果已经发给他了，这一夜不能再重选。' : '结果给过他一次了，这一夜不能再重选。刚才收回了，用下面的「发给」把同一个结果再发一次。'}</span>
           ) : (
             <ConfirmButton className="btn btn-ghost btn-sm" label="让他重选" confirmLabel="再点一次：重选" onConfirm={() => room.send(n, id, body())} />
           )
@@ -436,7 +439,7 @@ export function SendLine({ ns, what }: { ns: number[]; what: ReactNode }) {
       {changed
         ? `${names(ns)} 手机上那条和现在要给的不一样了，点「改了：重新发给 ${names(ns)}」：`
         : read
-          ? `${names(ns)} 已经在手机上看完了，直接点「完成，下一步」。`
+          ? `${names(ns)} 已经在手机上看完了，直接点最下面的按钮进下一步。`
           : sent
             ? `已经发给 ${names(ns)}：`
             : p?.unready

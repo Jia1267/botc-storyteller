@@ -82,7 +82,25 @@ export default function PlayerApp({ code }: { code: string }) {
   // 刚才还坐着、现在座位没了（说书人点了"空出"）：在选座页说一声
   const was = useRef<number | null>(null);
   if (seat !== null) was.current = seat;
-  const kicked = seat === null && stray === null && meta?.phase === 'game' ? was.current : null;
+  // 本机记住被让离座这件事：刷新以后那句提醒还在
+  const kickKey = `botc-kicked:${code}`;
+  const [keptKick] = useState(() => {
+    try {
+      const v = sessionStorage.getItem(kickKey);
+      return v ? Number(v) : null;
+    } catch {
+      return null;
+    }
+  });
+  const kicked = seat === null && stray === null && meta?.phase === 'game' ? (was.current ?? keptKick) : null;
+  useEffect(() => {
+    try {
+      if (seat !== null || (meta && meta.phase !== 'game')) sessionStorage.removeItem(kickKey);
+      else if (kicked !== null) sessionStorage.setItem(kickKey, String(kicked));
+    } catch {
+      /* 存不了就算了 */
+    }
+  }, [seat, kicked, kickKey, meta]);
 
   // 上一局的复盘（本机存的）：房间里已经没有了的时候拿出来
   const showList = () => setShowPlayed(true);

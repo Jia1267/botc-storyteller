@@ -91,8 +91,9 @@ export function SeatRing({ order: seatNs, alive, ghost = [], me, seats }: { orde
     <>
       <div className={`seat-ring${N > 12 ? ' tight' : ''}${N > 16 ? ' tighter' : ''}`} role="list" aria-label="座位：谁还活着">
         <div className="seat-ring-mid">
-          {/* 和说书人那边一样：存活人数不算旅行者（座位号 100 以上） */}
-          存活 {seatNs.filter((n) => n < 100 && alive.includes(n)).length} / {seatNs.filter((n) => n < 100).length}
+          {/* 和说书人白天算票时说的一样：存活人数含旅行者（座位号 100 以上），另外写出含几个 */}
+          存活 {seatNs.filter((n) => alive.includes(n)).length} / {N}
+          {seatNs.some((n) => n >= 100) && <><br /><small>含旅行者 {seatNs.filter((n) => n >= 100 && alive.includes(n)).length} 人</small></>}
         </div>
         {seatNs.map((n, i) => {
           const a = (i / N) * 2 * Math.PI - Math.PI / 2;
