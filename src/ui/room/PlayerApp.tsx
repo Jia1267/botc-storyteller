@@ -252,10 +252,13 @@ function PickSeat({ code, uid, meta, seats, stray, kicked }: { code: string; uid
       <div className="pick-grid">
         {metaSeats(meta).map((n) => {
           const x = seats[n];
+          // 已经死了的座位也标出来（死了的人也可能要坐回自己的座位，所以照样能点）
+          const dead = meta.phase === 'game' && !!meta.table && !(meta.table.alive ?? []).includes(n);
+          const note = x ? x.name || '有人了' : dead ? '已死' : '';
           return (
-            <button key={n} className="pick-seat" disabled={busy || !!x} aria-label={`${seatLabel(n)}${x ? `，${x.name || '有人了'}` : ''}`} onClick={() => take(n)}>
+            <button key={n} className="pick-seat" disabled={busy || !!x} aria-label={`${seatLabel(n)}${note ? `，${note}` : ''}`} onClick={() => take(n)}>
               <b>{seatLabel(n)}</b>
-              <small>{x ? x.name || '有人了' : ''}</small>
+              <small>{note}</small>
             </button>
           );
         })}
@@ -410,6 +413,9 @@ function Seated({ code, seat, name, meta, seats, onList }: { code: string; seat:
       </p>
       {sent && <p className="card">你选的已经发给说书人了。</p>}
       {loaded && !role && !meta.ai && meta.phase === 'game' && <p className="card card-warn">游戏已经开始了：等说书人确认是你本人坐在 {seatLabel(seat)}，你的身份会自动出现在这里。</p>}
+      {meta.phase === 'game' && !meta.ai && !alive.includes(seat) && (
+        <p className="card">你已经死了：还能说话、参与讨论，但不能再提名；整局只剩一次投票，用掉就没有了。</p>
+      )}
       {meta.phase === 'game' && <SeatRing order={order} alive={alive} ghost={meta.ai?.ghost} me={seat} seats={seats} />}
       {pubLog && meta.phase === 'game' && (
         <button className="btn btn-ghost btn-sm" onClick={() => setShowLog(true)}>

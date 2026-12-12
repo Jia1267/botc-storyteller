@@ -93,7 +93,9 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   // 房间里他的回答没了（座位被空出会清掉）：照这一步记下的回答，坐回来也不再让他重选
   const kept: PickAnswer | undefined = !ledger && applied && (toldOnce || !redo) ? JSON.parse(applied) : undefined;
   const prior = !live && !o.off && !!room.code ? (ledger ?? kept) : undefined;
-  const on = live || !!prior;
+  // 他刚用手机坐回来、说书人还没确认是本人：先确认，别先去拍他；确认后照手机走（还没选的，确认后在手机上选）
+  const waitAdmit = !o.off && !!room.code && room.pending.includes(n);
+  const on = live || !!prior || waitAdmit;
   const pick = on ? (ledger ?? kept) : undefined;
   const body = (): MsgBody => ({
     card: { title: o.title, big: [], lines: o.lines, ability: o.ability, rows: o.rows },
@@ -153,8 +155,6 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   // 他选过了、这一步也没有要当面给他的：标题写"轮到"，不叫醒
   const setPhone = ctx?.setPhone;
   const pubId = useId();
-  // 他刚用手机坐回来、说书人还没确认是本人：先确认，别先去拍他；确认后照手机走
-  const waitAdmit = !o.off && room.pending.includes(n);
   const noWake = !!prior && !faceGive && !waitAdmit;
   useLayoutEffect(() => {
     if (!setPhone) return;
@@ -169,7 +169,9 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
       : told
       ? `${who} 在手机上选的，结果${toldNow ? '已经发给他了' : '给过他一次了'}。`
       : `${who} 在手机上选的。要换，点上面的「让他重选」。`
-    : live
+    : waitAdmit
+      ? `确认是 ${who} 本人以后，他在手机上选，选好会自动填到这里。`
+      : live
       ? `${who} 正在手机上选，选好会自动填到这里。`
       : null;
   const before = room.face.includes(n) ? '改成当面以前' : '座位被空出以前';
@@ -217,7 +219,13 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
     </div>
   );
   // 等他在手机上选人时，说书人这边的选人格子先锁住；他选好以后，填着他选的人的格子也锁住（他的选择说书人不能改）
-  const waiting = live && !pick;
+  const waiting = (live || waitAdmit) && !pick;
+  // 开始等他在手机上选：说书人这边先前点的（当面时点的、确认本人以前点的）清掉，免得下面先照它给结果
+  const wasWaiting = useRef(false);
+  useEffect(() => {
+    if (waiting && !wasWaiting.current && ready) latest.current.onPick([], {});
+    wasWaiting.current = waiting && ready;
+  }, [waiting, ready]);
   const seats = pick && o.count > 0 ? (pick.skip ? [] : (pick.seats ?? [])) : null;
   const setLock = ctx?.setLock;
   const lockId = useId();
@@ -228,7 +236,7 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
     setLock(lockId, w || ss ? { wait: w, seats: ss, text: t } : null);
     return () => setLock(lockId, null);
   }, [setLock, lockId, lockKey]);
-  return { on, view, ans: pick, locked, wait: waiting ? `等 ${who} 在手机上选` : waitAdmit ? `先在最上面确认 ${who} 是本人` : null };
+  return { on, view, ans: pick, locked, wait: waitAdmit ? `先在最上面确认 ${who} 是本人` : waiting ? `等 ${who} 在手机上选` : null };
 }
 
 /* ---------------- 发信息给他 ---------------- */

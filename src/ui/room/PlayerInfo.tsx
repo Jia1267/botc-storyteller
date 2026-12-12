@@ -98,14 +98,14 @@ export function SeatRing({ order: seatNs, alive, ghost = [], me, seats }: { orde
         {seatNs.map((n, i) => {
           const a = (i / N) * 2 * Math.PI - Math.PI / 2;
           const dead = !alive.includes(n);
-          const name = n === me ? '你' : (seats[n]?.name ?? '');
+          const name = n === me ? (dead ? '你 · 已死' : '你') : (seats[n]?.name ?? '');
           return (
             <div
               key={n}
               role="listitem"
               className={`ring-seat${dead ? ' dead' : ''}${n === me ? ' me' : ''}${dead && ghost.includes(n) ? ' vote' : ''}`}
               style={{ left: `${50 + 41 * Math.cos(a)}%`, top: `${50 + 41 * Math.sin(a)}%`, width: size }}
-              aria-label={`${seatLabel(n)}${name ? ` ${name}` : ''}${dead ? (ghost.includes(n) ? '，已死，还有一票' : '，已死') : ''}`}
+              aria-label={`${seatLabel(n)}${n === me ? ' 你' : name ? ` ${name}` : ''}${dead ? (ghost.includes(n) ? '，已死，还有一票' : '，已死') : ''}`}
             >
               <b>{N > 16 && n < 100 ? n : seatLabel(n)}</b>
               <small>{name || (dead ? '已死' : '')}</small>

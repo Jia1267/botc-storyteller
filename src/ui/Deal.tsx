@@ -38,7 +38,8 @@ export function DealPhase({ g }: { g: Game }) {
   const s = g.s;
   // 发到手机上、但没看就改成当面的（手机没电、断线）：挪到当面那一组，当面给他看
   const read = (n: number) => !!room.dealt[n] && msgStatus(room.acks, n, room.dealt[n]) === 'read';
-  const onPhone = s.seats.filter((x) => room.dealt[x.n] && (!room.face.includes(x.n) || read(x.n)));
+  // （改成当面以后他又在手机上看完了的：在当面那一组记成已看）
+  const onPhone = s.seats.filter((x) => room.dealt[x.n] && !room.face.includes(x.n));
   const seenKey = room.code ? s.seats.filter((x) => (room.dealt[x.n] ? msgStatus(room.acks, x.n, room.dealt[x.n]) === 'read' : room.shown.includes(x.n))).map((x) => x.n).join() : null;
   useEffect(() => {
     if (seenKey !== null && room.loaded) saveDealSeen(s, seenKey ? seenKey.split(',').map(Number) : []);
