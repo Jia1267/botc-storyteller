@@ -232,16 +232,29 @@ function useDone(g: Game) {
 
 /** 选完人以后，结果那一段出现在下面：自动滚过去，免得手机上没看到就点了"完成" */
 /** scope：和 key 一样的值。里面记在本机的选择跟着它分开存（换了人、换了角色就是新的一份） */
+// 只在说书人刚点过东西时才自动滚：手机上的回答自己填进来、撤销回来、刚进这一步时不挪页面（不然正在读的字会动）
+let lastTap = 0;
+// （点的是顶上的撤销、底部的"下一步"这类换步骤的按钮不算：换完步骤不该挪页面）
+if (typeof window !== 'undefined')
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      const t = e.target as Element | null;
+      if (!t?.closest?.('.bottombar, .topbar, [role=dialog]')) lastTap = Date.now();
+    },
+    true,
+  );
+
 function Reveal({ children, enabled = true, scope = '' }: { children: ReactNode; enabled?: boolean; scope?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || Date.now() - lastTap > 800) return;
     // 页面在后台时平滑滚动不会播放，直接跳过去
     const instant = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.hidden;
     ref.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth', block: 'start' });
   }, [enabled]);
   return (
-    <div ref={ref} className="stack reveal">
+    <div ref={ref} className="stack reveal" style={{ scrollMarginTop: 150 }}>
       <StepScope scope={scope}>{children}</StepScope>
     </div>
   );

@@ -71,7 +71,8 @@ export interface HostRoom {
   deal(cards: Record<number, CardContent>): Promise<boolean>;
   /** 夜里发一条消息（同一个 id 再发就是覆盖）；fix = 改了他看过的信息又重发 */
   /** 发消息。内容改过、旧的已经到过他手机：标"以这条为准"（以后重发也一直标着），并记进复盘 */
-  send(n: number, id: string, body: MsgBody): Promise<void>;
+  /** redo：说书人点了"让他重选"（手机上写"重新选一次"） */
+  send(n: number, id: string, body: MsgBody, redo?: boolean): Promise<void>;
   /** 改成当面处理的座位（整局有效，撤销也不收回） */
   face: number[];
   setFace(ns: number[]): void;
@@ -402,7 +403,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
           return false;
         }
       },
-      send: async (n, id, body) => {
+      send: async (n, id, body, redo) => {
         if (!code) return;
         const old = msgs?.[n]?.[id];
         const reached = !!old && ['got', 'read'].includes(msgStatus(acks ?? {}, n, id));
@@ -410,7 +411,7 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
         if (old && changed && reached && !old.ask) latestCorrect.current?.(n, old, body);
         const api = await loadApi();
         // 改了已经到他手机上的信息、或者让他重选：手机上标出来（"以这条为准" / "说书人请你重新选一次"）
-        const fix = old?.ask ? !!answerOf(acks ?? {}, n, id) : !!old?.fix || (changed && reached);
+        const fix = redo || (old?.ask ? !!answerOf(acks ?? {}, n, id) : !!old?.fix || (changed && reached));
         // 改成当面/改回手机的说明只是通知：说书人发来新消息就收起，不挡在新消息前面
         if (id !== `F-${n}` && msgs?.[n]?.[`F-${n}`]) api.clearMsg(code, n, `F-${n}`).catch(() => {});
         await api.sendMsg(code, n, id, body, fix).catch((e) => setErr(api.roomError(e)));
@@ -658,7 +659,7 @@ export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
 }) {
   const room = useRoom();
   const st = (n: number) => msgStatus(room.acks, n, room.dealt[n]);
-  const left = [...seatNs.filter((n) => st(n) !== 'read'), ...hand.filter((h) => !h.shown).map((h) => h.n)];
+  const left = [...seatNs.filter((n) => st(n) !== 'read'), ...hand.filter((h) => !h.shown).map((h) => h.n)].sort((a, b) => a - b);
   return (
     <main className="main">
       <div className="stack">

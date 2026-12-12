@@ -87,8 +87,11 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   // 这一步的结果已经给过他（记在这一步里，不跟着座位走）：之后座位被空出、他坐回来，房间里他的回答没了，也照这一步记下的回答
   const [toldOnce, setToldOnce] = useStepState<boolean>(`told:${id}`, false);
   const [applied, setApplied] = useStepState<string>(`ask:${id}`, '');
+  // 说书人点了"让他重选"：他原来的回答作废（等他重新选好才算）
+  const [redo, setRedo] = useStepState<boolean>(`redo:${id}`, false);
   const ledger = room.code && !o.off ? answerOf(room.acks, n, id) : undefined;
-  const kept: PickAnswer | undefined = !ledger && toldOnce && applied ? JSON.parse(applied) : undefined;
+  // 房间里他的回答没了（座位被空出会清掉）：照这一步记下的回答，坐回来也不再让他重选
+  const kept: PickAnswer | undefined = !ledger && applied && (toldOnce || !redo) ? JSON.parse(applied) : undefined;
   const prior = !live && !o.off && !!room.code ? (ledger ?? kept) : undefined;
   const on = live || !!prior;
   const pick = on ? (ledger ?? kept) : undefined;
@@ -133,7 +136,8 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
     const a: PickAnswer = pk ? JSON.parse(pk) : {};
     latest.current.onPick(a.seats ?? [], a);
     setApplied(pk);
-  }, [on, ready, pk, applied, setApplied]);
+    if (pk) setRedo(false);
+  }, [on, ready, pk, applied, setApplied, setRedo]);
 
   const who = seatName(n);
   // 这一步的结果已经发给他了：不能再重选（不然一夜能拿两次信息）
@@ -161,19 +165,20 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
     ? waitAdmit
       ? `${who} 在手机上选的。`
       : prior
-      ? `${who} 改成当面以前在手机上选的。`
+      ? `${who} ${room.face.includes(n) ? '改成当面以前' : '座位被空出以前'}在手机上选的。`
       : told
       ? `${who} 在手机上选的，结果${toldNow ? '已经发给他了' : '给过他一次了'}。`
       : `${who} 在手机上选的。要换，点上面的「让他重选」。`
     : live
       ? `${who} 正在手机上选，选好会自动填到这里。`
       : null;
+  const before = room.face.includes(n) ? '改成当面以前' : '座位被空出以前';
   const text = waitAdmit
     ? `${who} 刚用手机坐回来，还没确认是他本人。先在页面最上面确认，确认后这一步会接着走。`
     : prior
     ? faceGive
-      ? `${who} 改成当面以前已经在手机上${answerText(o, prior)}（已填到下面）。轻拍 ${who} 的肩膀叫醒他，不用再让他指，直接给他下面的结果。`
-      : `${who} 改成当面以前已经在手机上${answerText(o, prior)}${seen ? '，也看完了结果' : ''}。不用再叫醒他，直接点最下面的按钮进下一步。`
+      ? `${who} ${before}已经在手机上${answerText(o, prior)}（已填到下面）。轻拍 ${who} 的肩膀叫醒他，不用再让他指，直接给他下面的结果。`
+      : `${who} ${before}已经在手机上${answerText(o, prior)}${seen ? '，也看完了结果' : ''}。不用再叫醒他，直接点最下面的按钮进下一步。`
     : pick
     ? `${who} 在手机上${answerText(o, pick)}（已填到下面）`
     : st === 'got'
@@ -187,9 +192,12 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
       {live && <div className="row" style={{ gap: 8 }}>
         {pick ? (
           told ? (
-            <span className="dim">{toldNow ? '结果已经发给他了，这一夜不能再重选。' : '结果给过他一次了，这一夜不能再重选。刚才收回了，用下面的「发给」把同一个结果再发一次。'}</span>
+            <span className="dim">{toldNow ? '结果已经发给他了，这一夜不能再重选。' : '结果给过他一次了，这一夜不能再重选。他手机上已经没有那条结果了（收回过或座位被空出过），用下面的「发给」把同一个结果再发一次。'}</span>
           ) : (
-            <ConfirmButton className="btn btn-ghost btn-sm" label="让他重选" confirmLabel="再点一次：重选" onConfirm={() => room.send(n, id, body())} />
+            <ConfirmButton className="btn btn-ghost btn-sm" label="让他重选" confirmLabel="再点一次：重选" onConfirm={() => {
+              setRedo(true);
+              room.send(n, id, body(), true);
+            }} />
           )
         ) : (
           <>

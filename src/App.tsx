@@ -296,7 +296,9 @@ function PubLogSheet({ onClose }: { onClose: () => void }) {
 /** 发身份时的顶栏：开着房间是大家同时看，不是一个一个传 */
 function DealSub({ fallback }: { fallback: string }) {
   const room = useRoom();
-  return <>{room.code ? '发到每个人手机上' : fallback}</>;
+  // 发了身份、又都改成当面的：不再说"发到手机上"
+  const phones = Object.keys(room.dealt).filter((n) => !room.face.includes(Number(n))).length;
+  return <>{!room.code ? fallback : phones ? '发到手机上，没手机的当面看' : '都当面看'}</>;
 }
 
 /** 撤销提示里说回到了哪一步 */
