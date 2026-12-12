@@ -666,9 +666,9 @@ export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
           <span className="kicker">发身份 · 房间 {room.code}</span>
           <h2>{left.length ? `等大家看身份（还剩 ${left.length} 人）` : '大家都看完了'}</h2>
         </div>
-        <p className="muted">
-          {hand.length ? '用手机的人' : '每个人'}的角色已经发到自己手机上。看完点"看完了"，这里会变成"已看"。之后他们随时能在手机上再看自己的角色。
-        </p>
+        {seatNs.length > 0 && <p className="muted">
+          {hand.length ? '用手机的人' : '每个人'}的角色已经发到自己手机上。看完点"看完了"，这里会变成"已看"。之后他们随时能在手机上再看自己的角色。有人手机没电或断线，点他旁边的"改成当面"，当面给他看。
+        </p>}
         {fakes.length > 0 && (
           <div className="card card-warn stack" style={{ gap: 4 }}>
             <b>这些人手机上看到的不是真实身份，别说漏：</b>
@@ -679,13 +679,26 @@ export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
             ))}
           </div>
         )}
-        <div className="card">
+        {seatNs.length > 0 && <div className="card">
           {!room.loaded ? (
             <p className="dim">正在读取谁看过了…</p>
           ) : (
-          <SeatList seatNs={seatNs} status={(n) => <span className={st(n) === 'read' ? 'good' : 'dim'}>{STATUS_TEXT[st(n)]}</span>} />
+          <SeatList
+            seatNs={seatNs}
+            status={(n) => (
+              <>
+                <span className={st(n) === 'read' ? 'good' : 'dim'}>{STATUS_TEXT[st(n)]}</span>
+                {/* 手机没电、断线：不用等，改成当面给他看（之后在房间里还能改回手机） */}
+                {st(n) !== 'read' && (
+                  <button className="btn btn-ghost btn-sm" style={{ flex: 'none', whiteSpace: 'nowrap' }} aria-label={`${seatLabel(n)} 手机不行：改成当面给他看`} onClick={() => room.setFace([...room.face, n])}>
+                    改成当面
+                  </button>
+                )}
+              </>
+            )}
+          />
           )}
-        </div>
+        </div>}
         {hand.length > 0 && (
           <div className="card stack" style={{ gap: 8 }}>
             <b>没用手机的人：叫到一边，当面给他看</b>

@@ -22,7 +22,7 @@ export const phonesOn = (room: HostRoom) => !!room.code && room.meta?.phase === 
 export function usePhoneOn(n: number | undefined) {
   const room = useRoom();
   const p = useContext(StepCtx)?.phone;
-  return n !== undefined && (room.phone(n) || !!p?.read.includes(n) || !!p?.done?.includes(n));
+  return n !== undefined && (room.phone(n) || !!p?.read.includes(n) || !!p?.done?.includes(n) || !!p?.admit?.includes(n));
 }
 
 type Status = 'none' | 'changed' | 'sent' | 'got' | 'read';
@@ -149,14 +149,18 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
   // 他选过了、这一步也没有要当面给他的：标题写"轮到"，不叫醒
   const setPhone = ctx?.setPhone;
   const pubId = useId();
-  const noWake = !!prior && !faceGive;
+  // 他刚用手机坐回来、说书人还没确认是本人：先确认，别先去拍他；确认后照手机走
+  const waitAdmit = !o.off && room.pending.includes(n);
+  const noWake = !!prior && !faceGive && !waitAdmit;
   useLayoutEffect(() => {
     if (!setPhone) return;
-    setPhone(pubId, noWake ? { sent: [], changed: [], read: [], done: [n] } : null);
+    setPhone(pubId, waitAdmit ? { sent: [], changed: [], read: [], admit: [n] } : noWake ? { sent: [], changed: [], read: [], done: [n] } : null);
     return () => setPhone(pubId, null);
-  }, [setPhone, pubId, noWake, n]);
+  }, [setPhone, pubId, noWake, waitAdmit, n]);
   const locked = pick
-    ? prior
+    ? waitAdmit
+      ? `${who} 在手机上选的。`
+      : prior
       ? `${who} 改成当面以前在手机上选的。`
       : told
       ? `${who} 在手机上选的，结果${toldNow ? '已经发给他了' : '给过他一次了'}。`
@@ -164,8 +168,6 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
     : live
       ? `${who} 正在手机上选，选好会自动填到这里。`
       : null;
-  // 他刚用手机坐回来、说书人还没确认是本人：先确认，别先去拍他
-  const waitAdmit = room.pending.includes(n);
   const text = waitAdmit
     ? `${who} 刚用手机坐回来，还没确认是他本人。先在页面最上面确认，确认后这一步会接着走。`
     : prior
@@ -218,7 +220,7 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
     setLock(lockId, w || ss ? { wait: w, seats: ss, text: t } : null);
     return () => setLock(lockId, null);
   }, [setLock, lockId, lockKey]);
-  return { on, view, ans: pick, locked, wait: waiting ? `等 ${who} 在手机上选` : null };
+  return { on, view, ans: pick, locked, wait: waiting ? `等 ${who} 在手机上选` : waitAdmit ? `先在最上面确认 ${who} 是本人` : null };
 }
 
 /* ---------------- 发信息给他 ---------------- */
@@ -323,6 +325,8 @@ type PhonePub = {
   face?: number[];
   /** 改成当面了，但这一步在手机上已经做完（选过人、没有结果要给）：不用叫醒 */
   done?: number[];
+  /** 刚用手机坐回来、等说书人确认是本人的（这一步先照手机算，确认前不能完成） */
+  admit?: number[];
 };
 /** 现在是第几夜第几步，以及这一步的发送状态（"你要做"和底部按钮看的是同一份） */
 export const StepCtx = createContext<{
@@ -385,7 +389,7 @@ export function StepProvider({ g, who, children }: { g: Game; who: number; child
   const all = Object.values(pubs);
   const cat = (k: 'sent' | 'changed' | 'read') => all.flatMap((x) => x[k]);
   const phone = all.length
-    ? { sent: cat('sent'), changed: cat('changed'), read: cat('read'), unready: all.every((x) => x.unready), face: all.flatMap((x) => x.face ?? []), done: all.flatMap((x) => x.done ?? []) }
+    ? { sent: cat('sent'), changed: cat('changed'), read: cat('read'), unready: all.every((x) => x.unready), face: all.flatMap((x) => x.face ?? []), done: all.flatMap((x) => x.done ?? []), admit: all.flatMap((x) => x.admit ?? []) }
     : null;
   const key = `${night}-${step}-${who}`;
   const [locks, setLocks] = useState<Record<string, AskLock>>({});

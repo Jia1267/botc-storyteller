@@ -99,10 +99,12 @@ export default function App() {
     : undefined;
   // 手机上的圆桌：夜里死的人天亮才公布——夜里照"今晚死的人还活着"算
   // （撤销回到夜里时也跟着改回去，不留着白天公布过、现在已经不算数的死亡）
+  // 天亮那一步说书人在念死讯：手机上也算白天、公布死亡
+  const dawn = !s.ai && s.phase === 'night' && !!s.ns && currentSlot(s) === 'dawn';
   const ring =
     s.phase === 'setup'
       ? undefined
-      : { order: circleOrder(s), alive: s.seats.filter((x) => x.alive || (s.phase === 'night' && !!s.ns?.deaths.includes(x.n))).map((x) => x.n) };
+      : { order: circleOrder(s), alive: s.seats.filter((x) => x.alive || (s.phase === 'night' && !dawn && !!s.ns?.deaths.includes(x.n))).map((x) => x.n) };
 
   // 说书人改了已经发到玩家手机上的信息：复盘里写清楚他先看到什么、后来改成什么
   // 记成注记（fix）：不算游戏里发生的事，不改变推荐的随机种子
@@ -142,7 +144,7 @@ export default function App() {
   else screen = <EndScreen g={g} />;
 
   return (
-    <RoomProvider seatNs={seatNs} title={scriptOf(s).name} phase={s.phase} roleCards={roleCards} script={script} table={ring} onCorrect={onCorrect} face={s.face} onFace={(ns) => g.pin((st) => void (st.face = ns))}>
+    <RoomProvider seatNs={seatNs} title={scriptOf(s).name} phase={dawn ? 'day' : s.phase} roleCards={roleCards} script={script} table={ring} onCorrect={onCorrect} face={s.face} onFace={(ns) => g.pin((st) => void (st.face = ns))}>
     <UiCtx.Provider value={ui}>
       <TableCtx.Provider value={table}>
       <TimerCtx.Provider value={timer}>
@@ -167,6 +169,8 @@ export default function App() {
                 lastUndo.current = now;
                 const back = g.prev;
                 g.undo();
+                // 回到那一步的开头：标题看得见，提示条也不会压着正在读的那几行
+                window.scrollTo({ top: 0 });
                 setToast(back ? `已撤销，回到：${whereText(back)}` : '已撤销一步');
               }}
             >

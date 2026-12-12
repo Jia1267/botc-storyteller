@@ -36,7 +36,9 @@ export function DealPhase({ g }: { g: Game }) {
   const room = useRoom();
   const ui = useUi();
   const s = g.s;
-  const onPhone = s.seats.filter((x) => room.dealt[x.n]);
+  // 发到手机上、但没看就改成当面的（手机没电、断线）：挪到当面那一组，当面给他看
+  const read = (n: number) => !!room.dealt[n] && msgStatus(room.acks, n, room.dealt[n]) === 'read';
+  const onPhone = s.seats.filter((x) => room.dealt[x.n] && (!room.face.includes(x.n) || read(x.n)));
   const seenKey = room.code ? s.seats.filter((x) => (room.dealt[x.n] ? msgStatus(room.acks, x.n, room.dealt[x.n]) === 'read' : room.shown.includes(x.n))).map((x) => x.n).join() : null;
   useEffect(() => {
     if (seenKey !== null && room.loaded) saveDealSeen(s, seenKey ? seenKey.split(',').map(Number) : []);
@@ -47,8 +49,8 @@ export function DealPhase({ g }: { g: Game }) {
     <RoomDealScreen
       seatNs={onPhone.map((x) => x.n)}
       hand={s.seats
-        .filter((x) => !room.dealt[x.n])
-        .map((x) => ({ n: x.n, shown: room.shown.includes(x.n), show: () => ui.showCard({ ...dealCard(s, x), title: `${seatName(x.n)} 的身份` }, () => room.markShown(x.n)) }))}
+        .filter((x) => !onPhone.includes(x))
+        .map((x) => ({ n: x.n, shown: room.shown.includes(x.n) || read(x.n), show: () => ui.showCard({ ...dealCard(s, x), title: `${seatName(x.n)} 的身份` }, () => room.markShown(x.n)) }))}
       fakes={fakeShown(s)}
       onResend={() => room.deal(Object.fromEntries(onPhone.filter((x) => msgStatus(room.acks, x.n, room.dealt[x.n]) !== 'read').map((x) => [x.n, dealCard(s, x)])))}
       onDone={() => {
