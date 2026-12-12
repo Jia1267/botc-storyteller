@@ -97,8 +97,12 @@ export default function App() {
   const script = hasSeats
     ? { name: scriptOf(s).name, roles: scriptOf(s).roles, ...(missing.length ? { missing } : {}), ...(s.fabled?.length ? { fabled: s.fabled } : {}), ...(travellers.length ? { travellers } : {}) }
     : undefined;
-  // 手机上的圆桌：谁还活着只在白天、发身份、结束时公开（夜里死的人天亮才公布）
-  const ring = s.phase === 'deal' || s.phase === 'day' || s.phase === 'end' ? { order: circleOrder(s), alive: s.seats.filter((x) => x.alive).map((x) => x.n) } : undefined;
+  // 手机上的圆桌：夜里死的人天亮才公布——夜里照"今晚死的人还活着"算
+  // （撤销回到夜里时也跟着改回去，不留着白天公布过、现在已经不算数的死亡）
+  const ring =
+    s.phase === 'setup'
+      ? undefined
+      : { order: circleOrder(s), alive: s.seats.filter((x) => x.alive || (s.phase === 'night' && !!s.ns?.deaths.includes(x.n))).map((x) => x.n) };
 
   // 说书人改了已经发到玩家手机上的信息：复盘里写清楚他先看到什么、后来改成什么
   // 记成注记（fix）：不算游戏里发生的事，不改变推荐的随机种子

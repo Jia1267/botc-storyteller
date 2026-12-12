@@ -223,6 +223,16 @@ export function RoomProvider({ seatNs, title, phase, ai, roleCards, script, tabl
     loadApi().then((api) => api.setMetaKey(code, 'time', time ?? undefined).catch((e) => setErr(api.roomError(e))));
   }, [code, meta, time]);
 
+  // 改成当面/改回手机的通知只管到这个白天或夜晚：换了白天黑夜就收起，不挡着手机上新的一段
+  const lastTime = useRef(time);
+  useEffect(() => {
+    if (lastTime.current === time) return;
+    lastTime.current = time;
+    if (!code || !msgs) return;
+    const stale = Object.keys(msgs).filter((n) => msgs[n]?.[`F-${n}`]);
+    if (stale.length) loadApi().then((api) => stale.forEach((n) => api.clearMsg(code, Number(n), `F-${n}`).catch(() => {})));
+  }, [code, msgs, time]);
+
   // AI 带到一半换成真人说书人：收掉 AI 的公开进度，公开记录留给手机；死人的票真人局不记，在记录里写清楚谁用掉了
   const aiLeft = !ai && !!meta?.ai;
   useEffect(() => {
@@ -611,6 +621,7 @@ function SeatList({ seatNs, status }: { seatNs: number[]; status?: (n: number) =
                   {room.pending.includes(n) ? ' · 刚坐进来，等你确认是本人' : room.meta?.phase === 'game' && room.face.includes(n) ? ' · 改成当面了' : x.online ? ' · 在线' : ' · 断线'}
                 </span>
               )}
+              {room.meta?.phase === 'game' && room.meta.table && !(room.meta.table.alive ?? []).includes(n) && <span className="dim"> · 已死</span>}
             </span>
             {status?.(n)}
             {x && !status && room.meta?.phase === 'game' && !room.pending.includes(n) && (
@@ -712,9 +723,25 @@ export function RoomDealScreen({ seatNs, hand = [], fakes, onResend, onDone }: {
 export function RoomJoinAlert() {
   const room = useRoom();
   const ui = useUi();
+  // 说书人往下滚着看步骤时看不到上面的提醒：底部多一条，点了回到上面
+  const box = useRef<HTMLDivElement>(null);
+  const [away, setAway] = useState(false);
+  const has = room.pending.length > 0;
+  useEffect(() => {
+    const el = box.current;
+    if (!has || !el || typeof IntersectionObserver === 'undefined') return setAway(false);
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [has]);
   if (!room.pending.length && !room.twin) return null;
   return (
-    <div className="stack" style={{ gap: 8, padding: '8px 16px' }}>
+    <div ref={box} className="stack" style={{ gap: 8, padding: '8px 16px' }}>
+      {has && away && (
+        <button className="btn btn-primary btn-sm join-pill" onClick={() => window.scrollTo({ top: 0 })}>
+          {room.pending.map((n) => seatLabel(n)).join('、')} 刚坐进来，等你确认：点这里回到上面
+        </button>
+      )}
       {room.twin && <p className="card card-warn">这台设备上还有另一个页面也开着房间 {room.code}，两个页面会互相改。两个页面都会显示这句：留下你手上正在用的这个页面，关掉另一个（其它标签页里的）。</p>}
       {room.pending.map((n) => (
         <div key={n} className="card card-warn stack" style={{ gap: 8 }}>

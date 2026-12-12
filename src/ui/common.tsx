@@ -246,8 +246,10 @@ export const PickLockCtx = createContext<PickLock | null>(null);
 const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 /** 两次点击才生效的危险按钮 */
-export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn btn-danger btn-block', ariaLabel }: { label: string; confirmLabel: string; onConfirm: () => void; className?: string; ariaLabel?: string }) {
+export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn btn-danger btn-block', ariaLabel, busyLabel = '正在处理…' }: { label: string; confirmLabel: string; onConfirm: () => void | Promise<unknown>; className?: string; ariaLabel?: string; busyLabel?: string }) {
   const [armed, setArmed] = useState(false);
+  // 第二下点了、要等网络的（例如把身份发到手机上）：按钮写"正在…"，再点不会再发一次
+  const [busy, setBusy] = useState(false);
   // 第二下要隔开一小会儿才算：手指一抖连点两下不会直接生效（0.35 秒：比连点慢、比有意点第二下快）。
   // 这段时间按钮变灰（不设 disabled，免得读屏把它读成"不可用"），点了不生效
   const [ready, setReady] = useState(false);
@@ -267,14 +269,21 @@ export function ConfirmButton({ label, confirmLabel, onConfirm, className = 'btn
   return (
     <button
       className={`${className}${armed ? ' armed' : ''}${armed && !ready ? ' wait' : ''}`}
-      aria-disabled={armed && !ready}
+      aria-disabled={(armed && !ready) || busy}
       aria-label={armed ? undefined : ariaLabel}
       onClick={() => {
+        if (busy) return;
         if (!armed) setArmed(true);
-        else if (ready) onConfirm();
+        else if (ready) {
+          const r = onConfirm();
+          if (r instanceof Promise) {
+            setBusy(true);
+            r.catch(() => {}).finally(() => setBusy(false));
+          }
+        }
       }}
     >
-      {armed ? confirmLabel : label}
+      {busy ? busyLabel : armed ? confirmLabel : label}
     </button>
   );
 }

@@ -164,7 +164,11 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
     : live
       ? `${who} 正在手机上选，选好会自动填到这里。`
       : null;
-  const text = prior
+  // 他刚用手机坐回来、说书人还没确认是本人：先确认，别先去拍他
+  const waitAdmit = room.pending.includes(n);
+  const text = waitAdmit
+    ? `${who} 刚用手机坐回来，还没确认是他本人。先在页面最上面确认，确认后这一步会接着走。`
+    : prior
     ? faceGive
       ? `${who} 改成当面以前已经在手机上${answerText(o, prior)}（已填到下面）。轻拍 ${who} 的肩膀叫醒他，不用再让他指，直接给他下面的结果。`
       : `${who} 改成当面以前已经在手机上${answerText(o, prior)}${seen ? '，也看完了结果' : ''}。不用再叫醒他，直接点最下面的按钮进下一步。`
@@ -176,7 +180,7 @@ export function usePhoneAsk(s: GameState, n: number, o: AskOpts, onPick: (seats:
           ? `已发出，还没到 ${who} 手机上（他可能锁屏了）`
           : `正在发到 ${who} 手机上…`;
   const view = on && (
-    <div className={`card stack${pick && !(prior && faceGive) ? '' : ' card-warn'}`} style={{ gap: 6 }}>
+    <div className={`card stack${pick && !(prior && faceGive) && !waitAdmit ? '' : ' card-warn'}`} style={{ gap: 6 }}>
       <p>{text}</p>
       {live && <div className="row" style={{ gap: 8 }}>
         {pick ? (

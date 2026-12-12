@@ -652,8 +652,8 @@ function TravellersCard({ g, onAdd }: { g: Game; onAdd: () => void }) {
       {ts.map((t) => (
         <div key={t.n} className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
           <span>
-            <b>{seatName(t.n)}</b>：{roleName(t.role)}（
-            <span className={t.traveller!.alignment === 'evil' ? 'evil' : 'good'}>{t.traveller!.alignment === 'evil' ? '邪恶' : '善良'}</span>）<span style={{ whiteSpace: 'nowrap' }}>，坐在 {seatName(t.traveller!.after)} 旁边</span>
+            <b>{seatName(t.n)}</b>：{roleName(t.role)}
+            <span style={{ whiteSpace: 'nowrap' }}>（<span className={t.traveller!.alignment === 'evil' ? 'evil' : 'good'}>{t.traveller!.alignment === 'evil' ? '邪恶' : '善良'}</span>）</span><span style={{ whiteSpace: 'nowrap' }}>，坐在 {seatName(t.traveller!.after)} 旁边</span>
           </span>
           <button className="btn btn-outline btn-sm" style={{ flex: 'none', whiteSpace: 'nowrap' }} onClick={() => g.commit((st) => removeTravellerAtSetup(st, t.n))}>
             删除
@@ -971,6 +971,7 @@ function DealButton({ g }: { g: Game }) {
         label={`${who}不用手机，开始发身份`}
         confirmLabel={`再点一次：${phones}发到手机，${who}当面看`}
         onConfirm={send}
+        busyLabel="正在发…"
       />
     );
   }
